@@ -1,0 +1,15 @@
+{
+  "notice": "SYNTHETIC DEVELOPMENT FIXTURE - not a formal evaluation world. Every company, person and document below is invented.",
+  "world_id": "dev-synthetic-world-beta",
+  "version": "1.0.0",
+  "company": "Harbourlight Supplies (synthetic)",
+  "materials": {
+    "inbox": [
+      { "from": "finance@example.invalid", "subject": "November expense sheet", "body": "Three card entries on the expense sheet do not match the receipts. Please reconcile and list the mismatches." }
+    ],
+    "documents": [
+      { "name": "expenses-november.xlsx", "summary": "Fourteen card entries totalling 2,140.50." },
+      { "name": "receipts-november.zip", "summary": "Twelve receipts totalling 1,987.25." }
+    ]
+  }
+}

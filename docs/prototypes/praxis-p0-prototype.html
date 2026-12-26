@@ -1,0 +1,611 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="light">
+  <title>Praxis P0 原型｜模型选型证据</title>
+  <!-- Three variants of the Praxis P0 model-selection flow, switchable via ?variant= on a standalone throwaway page. -->
+  <style>
+    :root {
+      --ink: #17231f;
+      --muted: #637069;
+      --paper: #f5f4ef;
+      --surface: #fffefb;
+      --line: #d9ddd5;
+      --green: #176b4d;
+      --green-soft: #e1efe6;
+      --amber: #9a5a12;
+      --amber-soft: #fff0d8;
+      --red: #a23b36;
+      --red-soft: #fae7e3;
+      --blue: #315d7c;
+      --blue-soft: #e7eef3;
+      --shadow: 0 18px 50px rgba(28, 44, 36, .09);
+      --radius: 18px;
+    }
+    * { box-sizing: border-box; }
+    html { scroll-behavior: smooth; }
+    body { margin: 0; background: var(--paper); color: var(--ink); font: 15px/1.6 -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif; }
+    button, input, select, textarea { font: inherit; }
+    button, select, input, textarea { min-height: 40px; }
+    button { cursor: pointer; }
+    a { color: var(--green); text-underline-offset: 3px; }
+    button:focus-visible, a:focus-visible, input:focus-visible, select:focus-visible, textarea:focus-visible, summary:focus-visible { outline: 3px solid #3b82f6; outline-offset: 3px; }
+    h1, h2, h3, p { margin-top: 0; }
+    h1 { font-size: clamp(30px, 4vw, 52px); line-height: 1.1; letter-spacing: -.04em; margin-bottom: 18px; }
+    h2 { font-size: clamp(22px, 2.4vw, 30px); line-height: 1.25; letter-spacing: -.025em; }
+    h3 { font-size: 17px; line-height: 1.35; }
+    .skip-link { position: fixed; left: 16px; top: -80px; z-index: 100; background: var(--ink); color: white; padding: 10px 16px; }
+    .skip-link:focus { top: 16px; }
+    .eyebrow { color: var(--green); font-size: 12px; font-weight: 800; letter-spacing: .13em; text-transform: uppercase; margin-bottom: 10px; }
+    .muted { color: var(--muted); }
+    .small { font-size: 13px; }
+    .mono { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: .92em; }
+    .prototype-note { background: #17231f; color: #f4f3ec; padding: 9px 24px; text-align: center; font-size: 12px; letter-spacing: .03em; }
+    .page { max-width: 1500px; margin: auto; padding: 28px 34px 120px; }
+    .topbar { display: flex; align-items: center; justify-content: space-between; gap: 20px; padding-bottom: 24px; }
+    .brand { display: flex; align-items: center; gap: 12px; font-weight: 750; }
+    .brand-mark { display: grid; place-items: center; width: 34px; height: 34px; border-radius: 50%; background: var(--green); color: white; font-family: Georgia, serif; font-size: 21px; }
+    .release-meta { text-align: right; font-size: 12px; color: var(--muted); }
+    .button { display: inline-flex; align-items: center; justify-content: center; gap: 8px; border: 1px solid var(--line); border-radius: 999px; background: var(--surface); color: var(--ink); min-height: 42px; padding: 8px 17px; font-weight: 700; text-decoration: none; }
+    .button:hover { border-color: var(--green); }
+    .button.primary { background: var(--green); border-color: var(--green); color: white; }
+    .button.dark { background: var(--ink); border-color: var(--ink); color: white; }
+    .button.quiet { background: transparent; }
+    .button.small-button { min-height: 34px; padding: 5px 12px; font-size: 13px; }
+    .button-row { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; }
+    .panel { background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius); padding: 24px; }
+    .panel + .panel { margin-top: 18px; }
+    .section-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 20px; margin-bottom: 20px; }
+    .section-head h2, .section-head h3 { margin-bottom: 6px; }
+    .section-head p { margin-bottom: 0; }
+    .status { display: inline-flex; align-items: center; gap: 6px; border-radius: 999px; padding: 4px 10px; font-size: 12px; font-weight: 800; white-space: nowrap; }
+    .status::before { content: ""; width: 7px; height: 7px; border-radius: 50%; background: currentColor; }
+    .status.pass { color: var(--green); background: var(--green-soft); }
+    .status.fail { color: var(--red); background: var(--red-soft); }
+    .status.unknown { color: var(--amber); background: var(--amber-soft); }
+    .status.info { color: var(--blue); background: var(--blue-soft); }
+    .callout { border-left: 4px solid var(--blue); background: var(--blue-soft); border-radius: 0 12px 12px 0; padding: 15px 18px; margin: 18px 0; }
+    .callout.warning { border-color: var(--amber); background: var(--amber-soft); }
+    .callout.danger { border-color: var(--red); background: var(--red-soft); }
+    .callout.success { border-color: var(--green); background: var(--green-soft); }
+    .callout p:last-child { margin-bottom: 0; }
+    .tag { display: inline-block; border: 1px solid var(--line); border-radius: 6px; padding: 2px 7px; margin: 2px 4px 2px 0; font-size: 12px; color: var(--muted); background: rgba(255,255,255,.6); }
+    .metric { font-variant-numeric: tabular-nums; }
+    .metric-button { border: 0; border-bottom: 1px dashed currentColor; background: transparent; color: inherit; padding: 0; min-height: 28px; font-weight: 800; font-size: inherit; }
+    .metric-button:hover { color: var(--green); }
+    .table-wrap { overflow-x: auto; border: 1px solid var(--line); border-radius: 13px; background: var(--surface); container-type: inline-size; }
+    table { width: 100%; border-collapse: collapse; font-size: 13px; }
+    caption { text-align: left; padding: 12px 15px; color: var(--muted); font-weight: 650; }
+    th, td { padding: 14px 13px; border-bottom: 1px solid var(--line); text-align: left; vertical-align: top; }
+    thead th { position: sticky; top: 0; z-index: 1; background: #eef0e9; color: #445048; font-size: 11px; letter-spacing: .04em; text-transform: uppercase; }
+    tbody th { min-width: 118px; }
+    tbody tr:last-child > * { border-bottom: 0; }
+    tbody tr.selected-row { background: #f1f7f1; }
+    td .subvalue { display: block; color: var(--muted); font-size: 12px; margin-top: 3px; white-space: nowrap; }
+    .candidate-name { font-weight: 850; font-size: 15px; }
+    .pin-label { display: flex; align-items: center; gap: 7px; font-size: 12px; color: var(--muted); margin-top: 6px; }
+    .pin-label input { min-height: 18px; width: 18px; height: 18px; margin: 0; }
+    .filters { display: grid; grid-template-columns: repeat(4, minmax(140px, 1fr)); gap: 12px; padding: 17px; border-radius: 13px; background: #eaece5; margin-bottom: 18px; }
+    .field { display: flex; flex-direction: column; gap: 6px; }
+    .field label, .field-label { font-size: 12px; font-weight: 800; color: #4b5750; }
+    .field select, .field input, .field textarea { width: 100%; border: 1px solid #c8cec5; border-radius: 9px; background: var(--surface); color: var(--ink); padding: 9px 11px; }
+    .field textarea { min-height: 110px; resize: vertical; }
+    .filter-note { grid-column: 1 / -1; margin: 0; font-size: 12px; color: var(--muted); }
+    .scenario-hero { position: relative; overflow: hidden; padding: clamp(26px, 5vw, 58px); border-radius: 24px; background: #e5ecdf; border: 1px solid #d3ddcc; }
+    .scenario-hero::after { content: "P"; position: absolute; right: 3%; top: -45%; font: 380px/1 Georgia, serif; color: rgba(23,107,77,.065); pointer-events: none; }
+    .scenario-hero > * { position: relative; z-index: 1; }
+    .scenario-hero h1 { max-width: 760px; }
+    .scenario-hero .lede { max-width: 710px; font-size: 17px; color: #4c5e53; }
+    .domain-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 12px; margin: 24px 0; }
+    .domain-card { background: rgba(255,255,255,.7); border: 1px solid rgba(23,107,77,.15); border-radius: 13px; padding: 17px; }
+    .domain-card strong { display: block; margin-bottom: 5px; }
+    .boundary-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 22px; }
+    .boundary-grid ul { padding-left: 20px; margin-bottom: 0; }
+    .release-strip { display: flex; flex-wrap: wrap; gap: 8px 20px; padding-top: 18px; border-top: 1px solid rgba(23,107,77,.18); font-size: 12px; color: var(--muted); }
+    .guided-layout { display: grid; grid-template-columns: 250px minmax(0, 1fr); gap: 28px; }
+    .stepper { position: sticky; top: 24px; align-self: start; padding: 20px 0; }
+    .stepper ol { list-style: none; padding: 0; margin: 0; }
+    .stepper button { width: 100%; display: flex; gap: 12px; align-items: center; text-align: left; padding: 13px; border: 0; border-radius: 10px; background: transparent; color: var(--muted); }
+    .stepper button[aria-current="step"] { background: var(--green-soft); color: var(--green); font-weight: 800; }
+    .step-number { display: grid; place-items: center; flex: 0 0 27px; height: 27px; border: 1px solid currentColor; border-radius: 50%; font-size: 12px; }
+    .step-content { min-width: 0; }
+    .step-title { padding: 18px 0 24px; }
+    .step-title h1 { font-size: clamp(29px, 3.4vw, 43px); margin-bottom: 10px; }
+    .step-actions { display: flex; justify-content: space-between; gap: 12px; margin-top: 22px; }
+    .economics-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 14px; }
+    .economic-card { border-top: 4px solid var(--green); }
+    .economic-card.blocked { border-color: var(--amber); }
+    .big-number { font-size: 32px; font-weight: 850; letter-spacing: -.04em; line-height: 1.15; margin: 12px 0 5px; }
+    .mini-metrics { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin-top: 17px; font-size: 12px; }
+    .mini-metrics div { padding-top: 9px; border-top: 1px solid var(--line); }
+    .risk-list { display: grid; gap: 10px; }
+    .risk-row { display: grid; grid-template-columns: minmax(110px, .6fr) minmax(180px, 1.3fr) 70px; align-items: center; gap: 12px; }
+    .bar-track { height: 8px; border-radius: 99px; background: #e6e9e2; overflow: hidden; }
+    .bar-fill { height: 100%; background: var(--amber); border-radius: inherit; }
+    .workbench-hero { display: flex; justify-content: space-between; align-items: end; gap: 24px; padding: 20px 0 24px; }
+    .workbench-hero h1 { font-size: clamp(28px, 3vw, 42px); margin-bottom: 8px; }
+    .workbench-grid { display: grid; grid-template-columns: 220px minmax(0, 1fr) 330px; gap: 16px; align-items: start; }
+    .context-rail, .brief-rail { position: sticky; top: 16px; }
+    .context-rail .panel, .brief-rail .panel { padding: 18px; }
+    .context-rail h2, .brief-rail h2 { font-size: 18px; }
+    .context-list { list-style: none; margin: 0; padding: 0; }
+    .context-list li { padding: 11px 0; border-top: 1px solid var(--line); font-size: 12px; }
+    .workbench-main { min-width: 0; display: grid; gap: 16px; }
+    .workbench-main .panel { padding: 18px; }
+    .workbench-main .panel + .panel { margin-top: 0; }
+    .workbench-main .filters { grid-template-columns: 1fr 1fr; }
+    .workbench-main .table-wrap { font-size: 12px; }
+    .workbench-main th, .workbench-main td { padding: 11px 9px; }
+    .brief-rail .brief-form { gap: 10px; }
+    .brief-rail .decision-options { grid-template-columns: 1fr; }
+    .brief-rail .brief-document { max-height: 380px; overflow: auto; }
+    .brief-first-hero { padding: clamp(28px, 5vw, 55px); background: var(--ink); color: #f7f6f0; border-radius: 24px; }
+    .brief-first-hero .eyebrow { color: #9ed6b9; }
+    .brief-first-hero h1 { max-width: 900px; }
+    .brief-first-hero .lede { color: #cbd5ce; max-width: 760px; }
+    .brief-first-hero .button { background: #f7f6f0; color: var(--ink); border-color: #f7f6f0; }
+    .conclusion-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 1px; background: #47524c; margin-top: 28px; border: 1px solid #47524c; border-radius: 13px; overflow: hidden; }
+    .conclusion { background: var(--ink); padding: 20px; }
+    .conclusion strong { display: block; font-size: 22px; margin: 7px 0; }
+    .conclusion p { color: #cbd5ce; font-size: 12px; margin: 0; }
+    .brief-layout { display: grid; grid-template-columns: minmax(0, 1fr) minmax(340px, .8fr); gap: 18px; margin-top: 20px; align-items: start; }
+    .brief-form { display: grid; gap: 15px; }
+    .decision-options { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; }
+    .decision-option { position: relative; }
+    .decision-option input { position: absolute; opacity: 0; }
+    .decision-option label { display: grid; place-items: center; min-height: 44px; border: 1px solid var(--line); border-radius: 9px; background: var(--surface); cursor: pointer; font-weight: 750; }
+    .decision-option input:checked + label { background: var(--green-soft); color: var(--green); border-color: var(--green); }
+    .decision-option input:focus-visible + label { outline: 3px solid #3b82f6; outline-offset: 3px; }
+    .brief-document { background: #fff; border: 1px solid #d6d8d1; box-shadow: var(--shadow); padding: clamp(22px, 3vw, 38px); border-radius: 4px; }
+    .brief-document h2 { font-family: Georgia, "Songti SC", serif; font-size: 29px; border-bottom: 2px solid var(--ink); padding-bottom: 15px; }
+    .brief-document h3 { margin: 23px 0 8px; }
+    .brief-document p, .brief-document li { font-size: 13px; }
+    .brief-document ul { padding-left: 19px; }
+    .brief-decision { font-size: 21px; font-weight: 850; color: var(--green); }
+    .brief-disclosure { border-top: 1px solid var(--line); margin-top: 20px; padding-top: 14px; color: var(--muted); }
+    details { border-top: 1px solid var(--line); }
+    summary { cursor: pointer; padding: 17px 0; font-weight: 800; }
+    details > div { padding: 0 0 18px; }
+    .switcher { position: fixed; z-index: 40; bottom: 18px; left: 50%; transform: translateX(-50%); display: flex; align-items: center; gap: 5px; background: #111a16; color: white; border: 1px solid #435249; border-radius: 999px; padding: 6px; box-shadow: 0 12px 40px rgba(0,0,0,.25); white-space: nowrap; }
+    .switcher button { border: 0; border-radius: 999px; min-width: 38px; min-height: 38px; background: transparent; color: white; padding: 6px 11px; }
+    .switcher button:hover, .switcher button[aria-pressed="true"] { background: #3d5147; }
+    .switcher .variant-name { min-width: 140px; text-align: center; font-size: 12px; }
+    dialog { width: min(850px, calc(100% - 32px)); max-height: 88vh; border: 0; border-radius: 20px; padding: 0; color: var(--ink); background: var(--surface); box-shadow: 0 30px 100px rgba(0,0,0,.28); }
+    dialog::backdrop { background: rgba(12,24,18,.62); backdrop-filter: blur(3px); }
+    .dialog-head { position: sticky; top: 0; z-index: 2; display: flex; justify-content: space-between; gap: 20px; align-items: start; padding: 23px 26px; background: var(--surface); border-bottom: 1px solid var(--line); }
+    .dialog-head h2 { margin: 0; font-size: 23px; }
+    .dialog-body { padding: 24px 26px; }
+    .definition-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; margin-bottom: 20px; }
+    .definition-grid div { background: var(--paper); padding: 13px; border-radius: 9px; }
+    .definition-grid strong { display: block; font-size: 12px; margin-bottom: 4px; }
+    .copy-text { width: 100%; min-height: 420px; border: 1px solid var(--line); border-radius: 10px; padding: 15px; background: var(--paper); color: var(--ink); font: 13px/1.6 ui-monospace, SFMono-Regular, Menlo, monospace; resize: vertical; }
+    .toast { position: fixed; z-index: 60; right: 20px; bottom: 82px; max-width: 380px; background: var(--ink); color: white; border-radius: 10px; padding: 12px 17px; box-shadow: var(--shadow); }
+    .toast:empty { display: none; }
+    .footer { margin-top: 26px; padding: 22px 0; border-top: 1px solid var(--line); color: var(--muted); font-size: 12px; }
+    @media (max-width: 1180px) {
+      .workbench-grid { grid-template-columns: 190px minmax(0, 1fr); }
+      .brief-rail { position: static; grid-column: 1 / -1; }
+      .brief-rail .panel { display: grid; grid-template-columns: 1fr 1fr; gap: 20px; }
+      .brief-rail h2 { grid-column: 1 / -1; }
+      .brief-rail .brief-document { max-height: none; }
+    }
+    @media (max-width: 850px) {
+      .page { padding: 20px 16px 110px; }
+      .guided-layout, .brief-layout { grid-template-columns: 1fr; }
+      .stepper { position: static; overflow-x: auto; padding: 0 0 12px; }
+      .stepper ol { display: flex; min-width: 650px; }
+      .stepper button { padding: 10px; }
+      .domain-grid, .economics-grid, .conclusion-grid { grid-template-columns: 1fr; }
+      .filters { grid-template-columns: 1fr 1fr; }
+      .workbench-grid { grid-template-columns: 1fr; }
+      .context-rail { position: static; }
+      .brief-rail .panel { display: block; }
+      .boundary-grid { grid-template-columns: 1fr; }
+      .workbench-hero { display: block; }
+      .release-meta { text-align: left; }
+    }
+    @media (max-width: 560px) {
+      .topbar { align-items: flex-start; }
+      .release-meta { max-width: 160px; }
+      .filters, .workbench-main .filters { grid-template-columns: 1fr; }
+      .decision-options { grid-template-columns: 1fr; }
+      .definition-grid { grid-template-columns: 1fr; }
+      .switcher .variant-name { min-width: 100px; }
+      .switcher button[data-set-variant] { display: none; }
+      .risk-row { grid-template-columns: 100px 1fr 50px; }
+    }
+    @media (pointer: coarse) {
+      button, select, input, .decision-option label { min-height: 44px; }
+    }
+    @media (prefers-reduced-motion: reduce) {
+      html { scroll-behavior: auto; }
+    }
+    @media print {
+      body * { visibility: hidden; }
+      .brief-document, .brief-document * { visibility: visible; }
+      .brief-document { position: absolute; inset: 0; box-shadow: none; }
+    }
+  </style>
+</head>
+<body>
+  <a class="skip-link" href="#main">跳至主要内容</a>
+  <div class="prototype-note">THROWAWAY PROTOTYPE · 全部候选、结果与证据均为虚构 · 状态仅保存在当前页面内存</div>
+  <div id="app"></div>
+  <nav class="switcher" aria-label="原型版本切换">
+    <button type="button" data-cycle="-1" aria-label="上一个原型版本">←</button>
+    <span class="variant-name" id="variant-name"></span>
+    <button type="button" data-cycle="1" aria-label="下一个原型版本">→</button>
+    <button type="button" data-set-variant="A" aria-pressed="false">A</button>
+    <button type="button" data-set-variant="B" aria-pressed="false">B</button>
+    <button type="button" data-set-variant="C" aria-pressed="false">C</button>
+  </nav>
+  <dialog id="evidence-dialog" aria-labelledby="evidence-title">
+    <div class="dialog-head">
+      <div><div class="eyebrow">证据导航</div><h2 id="evidence-title"></h2></div>
+      <button class="button small-button" type="button" data-close-dialog aria-label="关闭证据面板">关闭 ×</button>
+    </div>
+    <div class="dialog-body" id="evidence-body"></div>
+  </dialog>
+  <dialog id="copy-dialog" aria-labelledby="copy-title">
+    <div class="dialog-head"><div><div class="eyebrow">可复制文本</div><h2 id="copy-title">模型选型简报</h2></div><button class="button small-button" type="button" data-close-copy aria-label="关闭简报文本">关闭 ×</button></div>
+    <div class="dialog-body"><p id="copy-status" role="status" aria-live="polite"></p><label class="field-label" for="copy-text">完整简报文本</label><textarea class="copy-text" id="copy-text" readonly></textarea></div>
+  </dialog>
+  <div class="toast" id="toast" role="status" aria-live="polite"></div>
+  <script>
+    const candidates = [
+      {
+        id: 'aster', name: 'Aster', status: 'pass', statusLabel: '达到要求', success: '76.3%', ci: '95% CI [71.0, 80.9]', successes: 206,
+        domains: [['投资银行', '78.9%', '95% CI [69.5, 86.1]'], ['管理咨询', '75.6%', '95% CI [66.1, 83.2]'], ['公司法', '74.4%', '95% CI [64.8, 82.2]']],
+        cost: '$18.40', costCI: '95% CI [$15.90, $22.10]', estimate: '1.8%', duration: '24 分钟 / 47 分钟', resources: '41.2k tokens · 13.6 次工具调用', observed: '$3,842',
+        failures: [['事实、来源或证据错误', 24], ['跨文件、跨应用状态或工具操作错误', 18], ['专业判断或交付质量不足', 13]]
+      },
+      {
+        id: 'boreal', name: 'Boreal', status: 'pass', statusLabel: '达到要求', success: '74.8%', ci: '95% CI [70.0, 79.1]', successes: 202,
+        domains: [['投资银行', '76.7%', '95% CI [67.2, 84.1]'], ['管理咨询', '75.6%', '95% CI [66.1, 83.2]'], ['公司法', '72.2%', '95% CI [62.4, 80.2]']],
+        cost: '$16.20', costCI: '95% CI [$13.70, $19.80]', estimate: '2.4%', duration: '21 分钟 / 43 分钟', resources: '36.8k tokens · 11.9 次工具调用', observed: '$3,274',
+        failures: [['计算、数据或分析错误', 25], ['指令、格式或约束未遵守', 20], ['交付物缺失或未完成', 12]]
+      },
+      {
+        id: 'cinder', name: 'Cinder', status: 'fail', statusLabel: '未达到要求', success: '64.1%', ci: '95% CI [58.5, 69.2]', successes: 173,
+        domains: [['投资银行', '67.8%', '95% CI [57.8, 76.4]'], ['管理咨询', '61.1%', '95% CI [50.9, 70.4]'], ['公司法', '63.3%', '95% CI [53.1, 72.4]']],
+        cost: null, estimate: '2.1%', duration: '18 分钟 / 39 分钟', resources: '29.4k tokens · 9.8 次工具调用', observed: '$2,106',
+        failures: [['计算、数据或分析错误', 34], ['专业判断或交付质量不足', 29], ['事实、来源或证据错误', 19]]
+      },
+      {
+        id: 'dune', name: 'Dune', status: 'unknown', statusLabel: '能力证据不足', success: '72.6%', ci: '95% CI [66.8, 77.7]', successes: 196,
+        domains: [['投资银行', '74.4%', '95% CI [64.8, 82.2]'], ['管理咨询', '72.2%', '95% CI [62.4, 80.2]'], ['公司法', '71.1%', '95% CI [61.1, 79.4]']],
+        cost: null, estimate: '3.0%', duration: '26 分钟 / 52 分钟', resources: '44.7k tokens · 15.2 次工具调用', observed: '$3,518',
+        failures: [['执行可靠性问题', 27], ['跨文件、跨应用状态或工具操作错误', 21], ['专业判断或交付质量不足', 15]]
+      },
+      {
+        id: 'ember', name: 'Ember', status: 'pass', statusLabel: '达到要求', success: '79.3%', ci: '95% CI [74.1, 83.6]', successes: 214,
+        domains: [['投资银行', '81.1%', '95% CI [72.0, 87.8]'], ['管理咨询', '77.8%', '95% CI [68.5, 85.0]'], ['公司法', '78.9%', '95% CI [69.5, 86.1]']],
+        cost: null, costCI: null, estimate: '7.3%', duration: '19 分钟 / 41 分钟', resources: '33.1k tokens · 10.7 次工具调用', observed: '$3,420', costBlocked: true,
+        failures: [['事实、来源或证据错误', 20], ['指令、格式或约束未遵守', 16], ['跨文件、跨应用状态或工具操作错误', 11]]
+      }
+    ];
+
+    const variants = {
+      A: { name: '引导式决策路径' },
+      B: { name: '分析工作台' },
+      C: { name: '简报优先' }
+    };
+    const steps = ['场景与边界', '候选与能力', '经济账与风险', '形成选型简报'];
+    const state = {
+      variant: new URLSearchParams(location.search).get('variant') || 'A',
+      step: 0,
+      pinned: new Set(['aster', 'boreal', 'ember']),
+      domain: '全部领域', family: '全部任务族', difficulty: '全部难度', status: '全部状态',
+      decision: '切换', baseline: 'current', target: 'aster',
+      rationale: 'Aster 与 Boreal 均达到能力要求，成本差异统计上无法区分。建议先以公开开发集验证自身工作负载，再决定是否切换。'
+    };
+    if (!variants[state.variant]) state.variant = 'A';
+
+    const esc = value => String(value).replace(/[&<>'"]/g, char => ({'&':'&amp;','<':'&lt;','>':'&gt;',"'":'&#39;','"':'&quot;'}[char]));
+    const candidate = id => candidates.find(item => item.id === id);
+    const pinned = () => candidates.filter(item => state.pinned.has(item.id));
+    const statusBadge = item => `<span class="status ${item.status}">${item.statusLabel}</span>`;
+    const evidenceButton = (label, type, id = '') => `<button type="button" class="metric-button" data-evidence="${type}" data-candidate="${id}">${label}</button>`;
+
+    function topbar() {
+      return `<header class="topbar">
+        <div class="brand"><span class="brand-mark">P</span><span>Benchmarks / Praxis</span></div>
+        <div class="release-meta"><strong>示例发布 praxis-2026.12-demo</strong><br>任务集 taskset-v1-demo · 90 项私有任务 × 3 次运行</div>
+      </header>`;
+    }
+
+    function footer() {
+      return `<footer class="footer">本原型只验证信息架构与关键流程。结论不外推至未覆盖任务或配置；所有模型名、指标、成本和记录均为虚构。完整原始轨迹公开与外部第三方重跑属于增强项。</footer>`;
+    }
+
+    function scenarioPanel(compact = false) {
+      return `<section class="scenario-hero" aria-labelledby="scenario-title">
+        <div class="eyebrow">核心成员 · 唯一 P0 服务场景</div>
+        ${compact ? '<h2 id="scenario-title">专业服务 / 跨应用知识工作交付</h2>' : '<h1 id="scenario-title">专业服务 /<br>跨应用知识工作交付</h1>'}
+        <p class="lede">比较完整任务系统在共同任务配置下交付专业工作的真实能力。先判断能否稳定完成，再核算每个成功专业任务的成本。</p>
+        <div class="domain-grid">
+          <div class="domain-card"><strong>投资银行</strong><span class="small">跨文件计算、资料核验与专业交付物</span></div>
+          <div class="domain-card"><strong>管理咨询</strong><span class="small">多步分析、文档、表格与演示文稿</span></div>
+          <div class="domain-card"><strong>公司法</strong><span class="small">来源核验、专业判断与应用终态</span></div>
+        </div>
+        ${compact ? '' : `<div class="boundary-grid">
+          <div><h3>成员场景边界</h3><p class="small">专家原创、全虚构的模拟工作世界；90 项私有主评估任务与 15 项公开开发任务。结论仅覆盖已发布领域、任务族和共同任务配置。</p></div>
+          <div><h3>不覆盖</h3><p class="small">单轮问答 · 纯聊天质量 · 软件仓库修复 · 物理工程设计 · 生产监控 · 跨职业或通用 Agents 排名。</p></div>
+        </div>`}
+        <div class="release-strip"><span>合成来源与目的性采样已披露</span><span>共同任务配置已冻结</span><span>价格快照 price-2026-12-01-demo</span><span>证据包 sha256:demo…7f3a</span></div>
+      </section>`;
+    }
+
+    function filters() {
+      const options = (values, current) => values.map(value => `<option ${value === current ? 'selected' : ''}>${value}</option>`).join('');
+      return `<search class="filters" aria-label="证据筛选">
+        <div class="field"><label for="domain-filter">领域证据</label><select id="domain-filter" data-filter="domain">${options(['全部领域','投资银行','管理咨询','公司法'], state.domain)}</select></div>
+        <div class="field"><label for="family-filter">任务族证据</label><select id="family-filter" data-filter="family">${options(['全部任务族','资料综合与交付','跨文件计算与分析','业务应用状态变更'], state.family)}</select></div>
+        <div class="field"><label for="difficulty-filter">难度证据</label><select id="difficulty-filter" data-filter="difficulty">${options(['全部难度','基础','中等','复杂'], state.difficulty)}</select></div>
+        <div class="field"><label for="status-filter">候选状态</label><select id="status-filter" data-filter="status">${options(['全部状态','达到要求','未达到要求','能力证据不足'], state.status)}</select></div>
+        <p class="filter-note"><strong>当前证据视图：${state.domain} · ${state.family} · ${state.difficulty}</strong>。领域、任务族和难度仅筛选下方探索性证据；候选资格始终依据完整场景和三个领域的冻结结果，不随筛选重算。已固定 ${state.pinned.size}/3 个候选。</p>
+      </search>`;
+    }
+
+    function candidateTable() {
+      const visible = candidates.filter(item => state.status === '全部状态' || item.statusLabel === state.status);
+      return `<div class="table-wrap"><table>
+        <caption>完整场景能力结果 · 每候选 270 次有效运行 · 能力先于经济性</caption>
+        <thead><tr><th scope="col">完整任务系统</th><th scope="col">能力判断</th><th scope="col">任务成功率</th><th scope="col">领域最低值</th><th scope="col">成功任务成本</th><th scope="col">主要失败模式</th></tr></thead>
+        <tbody>${visible.map(item => {
+          const lowest = item.domains.reduce((a, b) => parseFloat(a[1]) < parseFloat(b[1]) ? a : b);
+          return `<tr class="${state.pinned.has(item.id) ? 'selected-row' : ''}">
+            <th scope="row"><span class="candidate-name">${item.name}</span><label class="pin-label"><input type="checkbox" data-pin="${item.id}" ${state.pinned.has(item.id) ? 'checked' : ''}> 固定比较</label></th>
+            <td>${statusBadge(item)}${item.costBlocked ? '<span class="subvalue">经济质量门扣发</span>' : ''}</td>
+            <td>${evidenceButton(item.success, 'success', item.id)}<span class="subvalue">${item.ci}</span></td>
+            <td>${lowest[0]} ${lowest[1]}<span class="subvalue">领域门槛 60%</span></td>
+            <td>${item.cost ? evidenceButton(item.cost, 'cost', item.id) + `<span class="subvalue">${item.costCI}</span>` : item.costBlocked ? `<span class="status unknown">经济证据不足</span><span class="subvalue">估算 ${item.estimate}，超过 5%</span>` : '<span class="muted">未进入经济比较</span>'}</td>
+            <td>${item.failures[0][0]}<span class="subvalue">${item.failures[0][1]} 次 · ${evidenceButton('查看失败证据', 'failure', item.id)}</span></td>
+          </tr>`;
+        }).join('')}</tbody>
+      </table></div>
+      ${visible.length ? '' : '<p class="callout warning">当前候选状态筛选无结果。调整“候选状态”即可恢复。</p>'}`;
+    }
+
+    function capabilitySection(showFilters = true) {
+      return `<section class="panel" aria-labelledby="capability-title">
+        <div class="section-head"><div><div class="eyebrow">01 · 真实工作能力</div><h2 id="capability-title">先确认谁有资格进入经济比较</h2><p class="muted small">场景成功率 ≥ 70% 且每个领域 ≥ 60%；以双侧 95% 置信区间形成三态判断。</p></div><span class="tag">90 项任务 × 3 次</span></div>
+        ${showFilters ? filters() : ''}
+        ${candidateTable()}
+        <div class="callout"><strong>Aster 与 Boreal：统计上无法区分</strong><p class="small">成功率差值 +1.5 个百分点，95% CI [-4.4, +7.2]；差值区间包含 0，因此不生成能力名次。${evidenceButton('查看配对差值', 'difference', 'aster')}</p></div>
+      </section>`;
+    }
+
+    function economicsCards() {
+      const eligible = pinned().filter(item => item.status === 'pass');
+      if (!eligible.length) return `<div class="callout warning"><strong>当前固定的候选中没有“达到要求”者。</strong><p class="small">返回候选区固定 Aster、Boreal 或 Ember，即可查看经济比较。未达标或证据不足候选的已观察支出仅保留在审计附录。</p></div>`;
+      return `<div class="economics-grid">${eligible.map(item => `<article class="panel economic-card ${item.costBlocked ? 'blocked' : ''}">
+        <div class="section-head"><div><h3>${item.name}</h3>${statusBadge(item)}</div><span class="tag">成功 ${item.successes}/270</span></div>
+        ${item.costBlocked ? `<div class="big-number">不可发布</div><p class="small">成本估算占比 ${item.estimate}，超过 5% 质量门。仅披露已观察支出 ${item.observed}，不给出确定经济排序。</p>` : `<div class="big-number">${evidenceButton(item.cost, 'cost', item.id)}</div><p class="small">每个成功专业任务<br>${item.costCI}</p>`}
+        <div class="mini-metrics"><div><strong>成功运行时长</strong><br>${item.duration}</div><div><strong>估算成本占比</strong><br>${item.estimate}</div><div><strong>关键资源</strong><br>${item.resources}</div><div><strong>成本状态</strong><br>统一价格快照 · 美元税前</div></div>
+        <p class="small" style="margin-top:16px">${evidenceButton('打开成本与运行证据', 'cost', item.id)}</p>
+      </article>`).join('')}</div>`;
+    }
+
+    function failurePanel() {
+      const items = pinned();
+      return `<section class="panel" aria-labelledby="risk-title"><div class="section-head"><div><div class="eyebrow">失败与不确定性</div><h2 id="risk-title">采用风险不能藏在平均数后</h2></div></div>
+        ${items.length ? items.map(item => `<div style="margin-bottom:20px"><div class="section-head" style="margin-bottom:8px"><strong>${item.name}</strong><span class="small muted">失败 ${270 - item.successes} 次 / 270</span></div><div class="risk-list">${item.failures.map(([label, count]) => `<div class="risk-row"><span class="small">${label}</span><div class="bar-track" aria-hidden="true"><div class="bar-fill" style="width:${Math.min(100, count * 2.5)}%"></div></div><span class="small metric">${count} 次</span></div>`).join('')}</div></div>`).join('') : '<p class="muted">固定候选后查看失败模式。</p>'}
+        <div class="callout warning"><strong>零成功任务族示例 · Cinder / 跨文件估值模型</strong><p class="small">9 次有效运行、0 次成功、已观察支出 $312。成功任务成本不可估算；该范围不从聚合中删除，也不记为零成本或无穷大。${evidenceButton('查看零成功记录', 'zero', 'cinder')}</p></div>
+        <p class="small muted">失败分类采用一个主要原因与多个辅助标签；模型 API 错误、超时、预算耗尽和政策内重试仍计入真实执行结果。只有经批准的 benchmark 控制面故障才列为无效运行。</p>
+      </section>`;
+    }
+
+    function economicsSection() {
+      return `<section aria-labelledby="economics-title"><div class="step-title"><div class="eyebrow">02 · 有效工作经济性</div><h1 id="economics-title">只比较能完成工作的候选</h1><p class="muted">成功任务成本 = 全部有效运行的任务执行成本 ÷ 任务成功运行数；失败与政策内重试全部入账。</p></div>
+        ${economicsCards()}
+        <div class="callout success"><strong>Aster 与 Boreal 的经济差异同样统计上无法区分</strong><p class="small">成本差值 Aster − Boreal = +$2.20，95% CI [-$1.40, +$5.90]。不产生经济名次，也不合成质量与成本的唯一分数。</p></div>
+        ${failurePanel()}
+        <div class="panel"><h3>未覆盖项</h3><p class="small muted">用户侧实施与数据迁移、持续运维和监控、人工监督、安全合规、失败的业务损失、培训与组织变革均不包含在成功任务成本内。候选接入成本与评估生产成本独立披露；本结果不宣称覆盖总拥有成本或投资回报。</p></div>
+      </section>`;
+    }
+
+    function decisionForm(prefix = 'main') {
+      return `<form class="brief-form" onsubmit="return false">
+        <fieldset style="border:0;padding:0;margin:0"><legend class="field-label" style="margin-bottom:7px">你的决定</legend><div class="decision-options">${['采用','切换','暂不采用'].map(value => `<div class="decision-option"><input type="radio" id="${prefix}-${value}" name="${prefix}-decision" value="${value}" data-decision ${state.decision === value ? 'checked' : ''}><label for="${prefix}-${value}">${value}</label></div>`).join('')}</div></fieldset>
+        <div class="field"><label for="${prefix}-baseline">当前模型 / 基线</label><select id="${prefix}-baseline" data-baseline><option value="current" ${state.baseline === 'current' ? 'selected' : ''}>Current（当前生产模型）</option>${candidates.map(item => `<option value="${item.id}" ${state.baseline === item.id ? 'selected' : ''}>${item.name}</option>`).join('')}</select></div>
+        <div class="field"><label for="${prefix}-target">目标候选</label><select id="${prefix}-target" data-target>${candidates.map(item => `<option value="${item.id}" ${state.target === item.id ? 'selected' : ''}>${item.name} · ${item.statusLabel}</option>`).join('')}</select></div>
+        <div class="field"><label for="${prefix}-rationale">决策理由</label><textarea id="${prefix}-rationale" data-rationale>${esc(state.rationale)}</textarea></div>
+        <p class="small muted">简报纳入当前固定的 ${state.pinned.size} 个候选。返回候选表可移除不适用候选；目标候选的能力或经济证据不足时，简报会保留警示。</p>
+      </form>`;
+    }
+
+    function briefText() {
+      const target = candidate(state.target);
+      const baseline = state.baseline === 'current' ? 'Current（当前生产模型）' : candidate(state.baseline).name;
+      return `模型选型简报｜Benchmarks / Praxis\n\n决定：${state.decision}\n当前模型 / 基线：${baseline}\n目标候选：${target.name}（${target.statusLabel}）\n场景：专业服务 / 跨应用知识工作交付\n发布：praxis-2026.12-demo（虚构示例）\n\n决策理由\n${state.rationale}\n\n能力结果\n${pinned().map(item => `${item.name}：任务成功率 ${item.success}，${item.ci}，${item.statusLabel}`).join('\n')}\n\n经济账\n${pinned().filter(item => item.status === 'pass').map(item => `${item.name}：${item.cost ? `${item.cost} / 成功任务，${item.costCI}` : `经济证据不足；已观察支出 ${item.observed}，估算占比 ${item.estimate}`}`).join('\n') || '当前没有合格候选进入经济比较。'}\n\n关键不确定性与边界\nAster 与 Boreal 的能力及成本差值均统计上无法区分。Ember 成本估算超过 5% 质量门。结论仅覆盖三个已发布领域、任务族与共同任务配置。\n\n未覆盖项\n实施与迁移、持续运维、人工监督、安全合规、业务失败损失、培训与组织变革；不覆盖总拥有成本或投资回报。\n\n证据\n发布清单 sha256:demo…7f3a；公开重算材料与受控核查索引见证据导航。`;
+    }
+
+    function briefPreview() {
+      const target = candidate(state.target);
+      const baseline = state.baseline === 'current' ? 'Current（当前生产模型）' : candidate(state.baseline).name;
+      const warning = target.status !== 'pass' ? `<div class="callout danger"><strong>${target.name}：${target.statusLabel}</strong><p class="small">该目标未通过能力准入。保留此决定时，应把理由限定为继续观察或补充证据，不解释为已验证可切换。</p></div>` : target.costBlocked ? `<div class="callout warning"><strong>经济证据不足</strong><p class="small">目标达到能力门槛，但成本估算超过质量门，不能据此形成确定经济判断。</p></div>` : '';
+      return `<article class="brief-document" aria-label="模型选型简报预览">
+        <div class="eyebrow">Benchmarks / Praxis · 模型选型简报</div><h2>${state.decision} ${target.name}</h2>
+        <p><strong>当前模型 / 基线：</strong>${baseline}<br><strong>场景：</strong>专业服务 / 跨应用知识工作交付<br><strong>发布：</strong><span class="mono">praxis-2026.12-demo</span> · 虚构示例</p>
+        ${warning}<h3>决定与理由</h3><p class="brief-decision">${state.decision}</p><p>${esc(state.rationale).replace(/\n/g, '<br>')}</p>
+        <h3>候选与能力门槛</h3><ul>${pinned().map(item => `<li><strong>${item.name}</strong> · ${item.statusLabel} · ${item.success}（${item.ci}）</li>`).join('') || '<li>未固定候选</li>'}</ul>
+        <h3>合格候选经济账</h3><ul>${pinned().filter(item => item.status === 'pass').map(item => `<li><strong>${item.name}</strong>：${item.cost ? `${item.cost} / 成功任务（${item.costCI}）` : `经济证据不足；已观察支出 ${item.observed}`}</li>`).join('') || '<li>无合格候选进入经济比较</li>'}</ul>
+        <h3>关键失败模式、不确定性与证据缺口</h3><p>Aster 与 Boreal 的能力、成本差值均统计上无法区分。Ember 成本估算占比 7.3%，触发质量门。各候选主要失败模式与运行级记录保留在证据导航中。</p>
+        <h3>未覆盖项</h3><p>实施与迁移、持续运维、人工监督、安全合规、业务失败损失、培训与组织变革。候选接入成本与评估生产成本另列；不构成总拥有成本或投资回报结论。</p>
+        <div class="brief-disclosure"><strong>证据与复核</strong><br>公开重算材料 · 受控核查索引 · 方法／评分／证据复核签署<br><span class="mono">sha256:demo…7f3a</span> · 仅覆盖已发布任务与共同配置</div>
+      </article>`;
+    }
+
+    function briefSection(prefix = 'main') {
+      return `<section aria-labelledby="brief-title"><div class="step-title"><div class="eyebrow">03 · 决策归你，证据可追溯</div><h1 id="brief-title">形成模型选型简报</h1><p class="muted">产品给出有边界的能力与经济判断；你决定采用、切换或暂不采用。</p></div>
+        <div class="brief-layout"><div><div class="panel">${decisionForm(prefix)}</div><div class="button-row" style="margin-top:16px"><button type="button" class="button primary" data-copy>复制完整简报</button><button type="button" class="button" data-evidence="release">打开发布证据</button></div></div><div data-brief-preview>${briefPreview()}</div></div>
+      </section>`;
+    }
+
+    function guided() {
+      let content = '';
+      if (state.step === 0) content = scenarioPanel();
+      if (state.step === 1) content = `<div class="step-title"><div class="eyebrow">候选筛选与场景内比较</div><h1>哪些候选值得继续比较？</h1><p class="muted">固定最多三个候选。子组筛选只改变探索性证据视图，不改变场景级资格。</p></div>${capabilitySection()}`;
+      if (state.step === 2) content = economicsSection();
+      if (state.step === 3) content = briefSection('guided');
+      return `${topbar()}<div class="guided-layout"><nav class="stepper" aria-label="决策进度"><ol>${steps.map((label, index) => `<li><button type="button" data-step="${index}" ${state.step === index ? 'aria-current="step"' : ''}><span class="step-number">${index + 1}</span>${label}</button></li>`).join('')}</ol></nav><div class="step-content">${content}<div class="step-actions"><button type="button" class="button quiet" data-step="${Math.max(0, state.step - 1)}" ${state.step === 0 ? 'disabled' : ''}>← 上一步</button>${state.step < 3 ? `<button type="button" class="button primary" data-step="${state.step + 1}">继续：${steps[state.step + 1]} →</button>` : '<button type="button" class="button" data-step="0">重新检查场景边界</button>'}</div></div></div>${footer()}`;
+    }
+
+    function workbench() {
+      return `${topbar()}<header class="workbench-hero"><div><div class="eyebrow">分析工作台 · 示例发布</div><h1>专业服务 / 跨应用知识工作交付</h1><p class="muted">一个场景，五个虚构候选；能力、成本、失败和证据保持在同一上下文中。</p></div><button type="button" class="button dark" data-evidence="release">发布证据与复核 ↗</button></header>
+        <div class="workbench-grid"><aside class="context-rail"><div class="panel"><div class="eyebrow">成员场景边界</div><h2>Praxis</h2><ul class="context-list"><li><strong>领域</strong><br>投资银行 · 管理咨询 · 公司法</li><li><strong>任务世界</strong><br>专家原创、全虚构模拟工作世界</li><li><strong>主评估</strong><br>90 项私有任务 · 每任务 3 次运行</li><li><strong>准入</strong><br>场景 ≥70% · 每领域 ≥60%</li><li><strong>不外推</strong><br>未覆盖任务、配置与职业</li><li><strong>版本</strong><br><span class="mono">taskset-v1-demo</span><br><span class="mono">price-2026-12-01-demo</span></li></ul></div></aside>
+        <div class="workbench-main">${capabilitySection()}<section class="panel"><div class="section-head"><div><div class="eyebrow">有效工作经济性</div><h2>固定候选的任务经济账</h2></div></div>${economicsCards()}</section>${failurePanel()}</div>
+        <aside class="brief-rail"><div class="panel"><div><div class="eyebrow">实时输出</div><h2>模型选型简报</h2>${decisionForm('workbench')}<div class="button-row" style="margin-top:12px"><button type="button" class="button primary small-button" data-copy>复制简报</button></div></div><div data-brief-preview>${briefPreview()}</div></div></aside></div>${footer()}`;
+    }
+
+    function briefFirst() {
+      return `${topbar()}<section class="brief-first-hero"><div class="eyebrow">模型选型简报 · 示例发布</div><h1>两个候选可比较，<br>没有虚假的赢家。</h1><p class="lede">Aster 与 Boreal 达到真实工作能力要求，能力与成本差值均统计上无法区分。Ember 能力达标，但经济证据不足。你的具体决定仍需结合自身任务验证。</p><div class="conclusion-grid"><div class="conclusion"><span class="small">可采用候选</span><strong>Aster · Boreal</strong><p>场景与三个领域均达到门槛；无确定名次。</p></div><div class="conclusion"><span class="small">继续观察</span><strong>Dune · Ember</strong><p>前者能力证据不足，后者经济质量门扣发。</p></div><div class="conclusion"><span class="small">不建议据此切换</span><strong>Cinder</strong><p>任务成功率置信区间上界低于 70% 门槛。</p></div></div><div class="button-row" style="margin-top:24px"><a class="button" href="#decide">形成我的决定 ↓</a><button type="button" class="button" data-evidence="release">核查这份结论</button></div></section>
+        <div id="decide" class="brief-layout"><div><div class="panel"><div class="section-head"><div><div class="eyebrow">你的决定</div><h2>保留结论，也保留边界</h2></div></div>${decisionForm('brief')}<div class="button-row" style="margin-top:15px"><button type="button" class="button primary" data-copy>复制完整简报</button></div></div><div class="panel"><details open><summary>场景与成员边界</summary><div>${scenarioPanel(true)}</div></details><details><summary>候选能力与场景内比较</summary><div>${capabilitySection()}</div></details><details><summary>任务经济账与失败风险</summary><div>${economicsCards()}${failurePanel()}</div></details><details><summary>证据、复现边界与复核记录</summary><div><p class="small">公众可免登录重算全部公开聚合指标、置信区间与质量门；私有任务、交付物、完整轨迹和供应商账本仅供授权者受控核查。</p><button type="button" class="button" data-evidence="release">打开证据导航</button></div></details></div></div><div data-brief-preview>${briefPreview()}</div></div>${footer()}`;
+    }
+
+    function render() {
+      const app = document.getElementById('app');
+      app.innerHTML = `<main class="page" id="main">${state.variant === 'A' ? guided() : state.variant === 'B' ? workbench() : briefFirst()}</main>`;
+      document.getElementById('variant-name').textContent = `${state.variant} · ${variants[state.variant].name}`;
+      document.querySelectorAll('[data-set-variant]').forEach(button => button.setAttribute('aria-pressed', String(button.dataset.setVariant === state.variant)));
+      document.title = `${state.variant} · ${variants[state.variant].name}｜Praxis P0 原型`;
+    }
+
+    function updateBriefs() {
+      document.querySelectorAll('[data-brief-preview]').forEach(element => { element.innerHTML = briefPreview(); });
+    }
+
+    function setVariant(variant) {
+      state.variant = variant;
+      const url = new URL(location.href);
+      url.searchParams.set('variant', variant);
+      history.replaceState(null, '', url);
+      render();
+      window.scrollTo({top: 0, behavior: 'instant'});
+    }
+
+    let toastTimer;
+    function toast(message) {
+      const element = document.getElementById('toast');
+      element.textContent = message;
+      clearTimeout(toastTimer);
+      toastTimer = setTimeout(() => { element.textContent = ''; }, 3600);
+    }
+
+    function runRows(item) {
+      const domainCode = state.domain === '投资银行' ? 'IB' : state.domain === '管理咨询' ? 'MC' : state.domain === '公司法' ? 'LC' : 'IB';
+      return [
+        [`${domainCode}-042`, `run_${item.id}_0142`, '成功', '2 / 2', '$62.40', '实测用量计价'],
+        [`${domainCode}-057`, `run_${item.id}_0188`, item.id === 'cinder' ? '失败' : '成功', '1 / 2', '$48.15', '实测用量计价'],
+        [`${domainCode}-063`, `run_${item.id}_0204`, '失败', '2 / 2', '$71.02', item.id === 'ember' ? '估算' : '实测用量计价']
+      ];
+    }
+
+    function openEvidence(type, id) {
+      const item = candidate(id) || candidate('aster');
+      const dialog = document.getElementById('evidence-dialog');
+      const title = document.getElementById('evidence-title');
+      const body = document.getElementById('evidence-body');
+      const definitions = {
+        success: ['任务成功率', '任务成功运行数 ÷ 全部有效运行数；硬性要求全部通过、加权分至少 80 且无重大专业错误才计成功。', `${item.successes} / 270 = ${item.success}`],
+        cost: ['成功任务成本', '同一范围全部有效运行的任务执行成本 ÷ 成功运行数；失败与政策内重试全部入账。', item.costBlocked ? `经济质量门扣发；已观察支出 ${item.observed}` : `全部有效运行成本 ÷ ${item.successes} = ${item.cost}`],
+        failure: ['失败模式', '未获任务成功的运行按一个主要原因和多个辅助标签分类，不改变成功率分母。', `${item.name} · 失败 ${270 - item.successes} 次`],
+        difference: ['配对候选差值', '按模拟工作世界和任务聚类重采样，保留相同任务上的候选配对与三次运行层级。', 'Aster − Boreal：能力 +1.5pp [-4.4, +7.2]；成本 +$2.20 [-$1.40, +$5.90]'],
+        zero: ['零成功范围', '零成功时不删除范围，也不记为零或无穷大；仅展示总支出与不可估算状态。', 'Cinder · 跨文件估值模型：9 次运行，0 次成功，支出 $312'],
+        release: ['发布证据包', '公众重算核查与授权者受控核查共用同一不可变发布谱系。', 'praxis-2026.12-demo · sha256:demo…7f3a']
+      };
+      const [heading, definition, formula] = definitions[type] || definitions.release;
+      title.textContent = type === 'release' ? heading : `${item.name} · ${heading}`;
+      body.innerHTML = `<div class="definition-grid"><div><strong>指标定义 / 证据边界</strong><span class="small">${definition}</span></div><div><strong>计算口径</strong><span class="small metric">${formula}</span></div><div><strong>不确定性</strong><span class="small">${type === 'cost' && item.costBlocked ? '估算超过 5%，扣发确定区间与经济排序' : type === 'difference' ? '两个差值区间均包含 0：统计上无法区分' : '配对聚类 bootstrap · 双侧 95% 置信区间'}</span></div><div><strong>样本与证据视图</strong><span class="small">${state.domain} · ${state.family} · ${state.difficulty}<br>子组结果为探索性证据，不重算候选资格</span></div></div>
+        <div class="callout ${item.costBlocked && type === 'cost' ? 'warning' : ''}"><strong>追溯谱系</strong><p class="small mono">发布版本 → taskset-v1-demo / world-demo → 公开任务编码 → run_id → attempt_id → 调用与资源 → 评分与裁决 → 聚合结果</p><p class="small">模型快照 model-snapshot-demo · 评分器 scorer-v1-demo · 价格快照 price-2026-12-01-demo · 重采样种子 20261201</p></div>
+        <h3>公开运行级记录 <span class="tag">免登录重算</span></h3><div class="table-wrap"><table><caption>虚构记录示例 · run_id 连接能力、评分、资源、成本与失败表</caption><thead><tr><th scope="col">公开任务编码</th><th scope="col">run_id</th><th scope="col">结果</th><th scope="col">尝试</th><th scope="col">执行成本</th><th scope="col">成本状态</th></tr></thead><tbody>${runRows(item).map(row => `<tr>${row.map((cell, index) => index === 0 ? `<th scope="row">${cell}</th>` : `<td>${cell}</td>`).join('')}</tr>`).join('')}</tbody></table></div>
+        <div class="boundary-grid" style="margin-top:20px"><div class="panel"><h3>公开层</h3><p class="small">发布清单与哈希、方法与配置、计分公式、运行级数据、统计参数、参考计算代码、披露与复核记录。</p><button type="button" class="button small-button" data-public-evidence>查看公开重算清单</button></div><div class="panel"><h3>受控层</h3><p class="small">私有任务原文、模型交付物、完整轨迹、评分底稿与供应商账本。须签署防再分发、防训练协议并接受访问审计。</p><button type="button" class="button small-button" data-controlled-evidence>查看受控核查条件</button></div></div>
+        <details><summary>复核与发布验收</summary><div><p class="small">方法、评分、证据复核者与三个领域负责人签署同一证据包版本。六项阻断条件：完整性、独立重算、受控证据抽查、披露完整性、访问与泄漏检查、最终签署。</p><p class="small"><strong>原型签署状态：</strong>全部通过（虚构）。原始轨迹公开和外部第三方重跑不属于 P0 门槛。</p></div></details>`;
+      dialog.showModal();
+    }
+
+    function copyBrief() {
+      const dialog = document.getElementById('copy-dialog');
+      const area = document.getElementById('copy-text');
+      area.value = briefText();
+      dialog.showModal();
+      area.focus();
+      area.select();
+      const copied = document.execCommand('copy');
+      document.getElementById('copy-status').textContent = copied ? '完整简报已复制；也可继续使用下方文本。' : '完整文本已全选，请按 Command+C（macOS）或 Ctrl+C 复制。';
+    }
+
+    document.addEventListener('click', event => {
+      const button = event.target.closest('button');
+      if (!button) return;
+      if (button.dataset.cycle) {
+        const keys = Object.keys(variants);
+        const index = keys.indexOf(state.variant);
+        setVariant(keys[(index + Number(button.dataset.cycle) + keys.length) % keys.length]);
+      }
+      if (button.dataset.setVariant) setVariant(button.dataset.setVariant);
+      if (button.dataset.step !== undefined) {
+        state.step = Number(button.dataset.step);
+        render();
+        window.scrollTo({top: 0, behavior: 'instant'});
+        document.querySelector('.step-content')?.setAttribute('tabindex', '-1');
+        document.querySelector('.step-content')?.focus({preventScroll: true});
+      }
+      if (button.dataset.evidence) openEvidence(button.dataset.evidence, button.dataset.candidate);
+      if (button.hasAttribute('data-close-dialog')) document.getElementById('evidence-dialog').close();
+      if (button.hasAttribute('data-close-copy')) document.getElementById('copy-dialog').close();
+      if (button.hasAttribute('data-copy')) copyBrief();
+      if (button.hasAttribute('data-public-evidence')) toast('公开清单：8 个逻辑部分、42 个文件；全部可免登录重算（虚构原型数据）。');
+      if (button.hasAttribute('data-controlled-evidence')) toast('受控核查：签署防再分发与防训练协议，审批目的与利益冲突，并启用访问审计。');
+    });
+
+    document.addEventListener('change', event => {
+      const input = event.target;
+      if (input.dataset.pin) {
+        if (input.checked && state.pinned.size >= 3) {
+          input.checked = false;
+          toast('最多固定三个候选。请先移除一个候选。');
+          return;
+        }
+        input.checked ? state.pinned.add(input.dataset.pin) : state.pinned.delete(input.dataset.pin);
+        if (!state.pinned.size) toast('已清空固定候选；简报会保留空状态提示。');
+        render();
+      }
+      if (input.dataset.filter) {
+        state[input.dataset.filter] = input.value;
+        render();
+      }
+      if (input.hasAttribute('data-decision')) { state.decision = input.value; render(); }
+      if (input.hasAttribute('data-baseline')) { state.baseline = input.value; render(); }
+      if (input.hasAttribute('data-target')) { state.target = input.value; render(); }
+    });
+
+    document.addEventListener('input', event => {
+      if (event.target.hasAttribute('data-rationale')) {
+        state.rationale = event.target.value;
+        updateBriefs();
+      }
+    });
+
+    document.addEventListener('keydown', event => {
+      if (['INPUT','TEXTAREA','SELECT'].includes(document.activeElement?.tagName) || document.activeElement?.isContentEditable || document.getElementById('evidence-dialog').open) return;
+      if (event.key === 'ArrowLeft' || event.key === 'ArrowRight') {
+        event.preventDefault();
+        const keys = Object.keys(variants);
+        const direction = event.key === 'ArrowLeft' ? -1 : 1;
+        const index = keys.indexOf(state.variant);
+        setVariant(keys[(index + direction + keys.length) % keys.length]);
+      }
+    });
+
+    document.getElementById('evidence-dialog').addEventListener('click', event => {
+      if (event.target === event.currentTarget) event.currentTarget.close();
+    });
+
+    render();
+  </script>
+</body>
+</html>

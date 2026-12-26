@@ -1,0 +1,53 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/0xnicholas/benchmarks/praxis/contracts/manifest/v1/candidate.schema.json",
+  "title": "Praxis Candidate v1",
+  "description": "One complete task system under evaluation: a model plus the necessary, disclosable model adaptation. The adapter carries only transport differences; task policy, tool permissions and budgets come from the common task config.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schema_version",
+    "candidate_id",
+    "version",
+    "formality",
+    "disclosure_level",
+    "content_hash",
+    "model",
+    "adapter"
+  ],
+  "properties": {
+    "schema_version": { "$ref": "common.schema.json#/$defs/schemaVersion" },
+    "candidate_id": { "$ref": "common.schema.json#/$defs/identifier" },
+    "version": { "$ref": "common.schema.json#/$defs/version" },
+    "formality": { "$ref": "common.schema.json#/$defs/formality" },
+    "disclosure_level": { "$ref": "common.schema.json#/$defs/disclosureLevel" },
+    "content_hash": { "$ref": "common.schema.json#/$defs/contentHash" },
+    "model": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["provider", "model_id"],
+      "properties": {
+        "provider": { "$ref": "common.schema.json#/$defs/identifier" },
+        "model_id": { "$ref": "common.schema.json#/$defs/modelId" }
+      }
+    },
+    "adapter": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["kind", "adapter_version", "version_fingerprint"],
+      "properties": {
+        "kind": {
+          "enum": ["fake", "openai", "anthropic", "google"],
+          "description": "Adapter family. A formal manifest may only hold real provider adapters; fake adapters never contact a provider, network or business system and are confined to informal manifests."
+        },
+        "adapter_version": { "$ref": "common.schema.json#/$defs/version" },
+        "version_fingerprint": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 256,
+          "description": "Frozen fingerprint the adapter must report at execution time; a mismatch pauses the evaluation plan."
+        }
+      }
+    }
+  }
+}

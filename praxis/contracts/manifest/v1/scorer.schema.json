@@ -1,0 +1,35 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/0xnicholas/benchmarks/praxis/contracts/manifest/v1/scorer.schema.json",
+  "title": "Praxis Scorer v1",
+  "description": "Versioned reference to a scorer. Scoring itself is implemented by later specifications; the manifest only freezes which scorer and judge versions a run must be scored with.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["schema_version", "scorer_id", "version", "kind", "disclosure_level", "content_hash"],
+  "properties": {
+    "schema_version": { "$ref": "common.schema.json#/$defs/schemaVersion" },
+    "scorer_id": { "$ref": "common.schema.json#/$defs/identifier" },
+    "version": { "$ref": "common.schema.json#/$defs/version" },
+    "kind": { "enum": ["deterministic", "llm_judge", "human", "hybrid"] },
+    "judge": { "$ref": "#/$defs/judge" },
+    "disclosure_level": { "$ref": "common.schema.json#/$defs/disclosureLevel" },
+    "content_hash": { "$ref": "common.schema.json#/$defs/contentHash" }
+  },
+  "$defs": {
+    "judge": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["model_id", "judge_version"],
+      "properties": {
+        "model_id": { "$ref": "common.schema.json#/$defs/modelId" },
+        "judge_version": { "$ref": "common.schema.json#/$defs/version" }
+      }
+    }
+  },
+  "allOf": [
+    {
+      "if": { "properties": { "kind": { "enum": ["llm_judge", "hybrid"] } }, "required": ["kind"] },
+      "then": { "required": ["judge"], "properties": { "judge": { "$ref": "#/$defs/judge" } } }
+    }
+  ]
+}

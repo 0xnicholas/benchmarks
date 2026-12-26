@@ -1,0 +1,15 @@
+{
+  "notice": "SYNTHETIC DEVELOPMENT FIXTURE - not a formal evaluation world. Every company, person and document below is invented.",
+  "world_id": "dev-synthetic-world-alpha",
+  "version": "1.0.0",
+  "company": "Northglobe Paperworks (synthetic)",
+  "materials": {
+    "inbox": [
+      { "from": "client-lead@example.invalid", "subject": "Weekly check-in", "body": "Please send the Friday status note covering the printing pilot and the open invoice." }
+    ],
+    "documents": [
+      { "name": "printing-pilot-log.docx", "summary": "Pilot delayed two days by a paper feed fault; resumed Tuesday." },
+      { "name": "invoice-1042.pdf", "summary": "Invoice 1042 is unpaid; terms are net 30." }
+    ]
+  }
+}

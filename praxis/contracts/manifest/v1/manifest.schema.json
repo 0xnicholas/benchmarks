@@ -1,0 +1,77 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/0xnicholas/benchmarks/praxis/contracts/manifest/v1/manifest.schema.json",
+  "title": "Praxis EvaluationManifest v1",
+  "description": "The single frozen input to execution orchestration: task set and world hashes, common task configuration, candidates with adapter versions, scorers, statistical plan, price snapshot, evidence schema, material disclosure level and the plan expansion parameters. Every referenced component is embedded with its own schema version, stable identifier and content hash.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schema_version",
+    "manifest_id",
+    "manifest_version",
+    "formality",
+    "disclosure_level",
+    "content_hash",
+    "task_set",
+    "worlds",
+    "common_config",
+    "candidates",
+    "scorers",
+    "statistical_plan",
+    "price_snapshot",
+    "evidence_schema",
+    "plan"
+  ],
+  "properties": {
+    "schema_version": { "$ref": "common.schema.json#/$defs/schemaVersion" },
+    "manifest_id": { "$ref": "common.schema.json#/$defs/identifier" },
+    "manifest_version": {
+      "$ref": "common.schema.json#/$defs/version",
+      "description": "Version of this manifest's content. One (manifest_id, manifest_version) pair binds exactly one content hash; different content requires a new version."
+    },
+    "formality": { "$ref": "common.schema.json#/$defs/formality" },
+    "disclosure_level": {
+      "$ref": "common.schema.json#/$defs/disclosureLevel",
+      "description": "Disclosure level of the whole evaluation. Must be at least as restrictive as every embedded component."
+    },
+    "content_hash": { "$ref": "common.schema.json#/$defs/contentHash" },
+    "task_set": { "$ref": "task-set.schema.json" },
+    "worlds": {
+      "type": "array",
+      "minItems": 1,
+      "items": { "$ref": "world.schema.json" }
+    },
+    "common_config": { "$ref": "common-config.schema.json" },
+    "candidates": {
+      "type": "array",
+      "minItems": 1,
+      "items": { "$ref": "candidate.schema.json" }
+    },
+    "scorers": {
+      "type": "array",
+      "minItems": 1,
+      "items": { "$ref": "scorer.schema.json" }
+    },
+    "statistical_plan": { "$ref": "statistical-plan.schema.json" },
+    "price_snapshot": { "$ref": "price-snapshot.schema.json" },
+    "evidence_schema": { "$ref": "evidence-schema.schema.json" },
+    "plan": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["repetitions", "random_seed"],
+      "properties": {
+        "repetitions": {
+          "type": "integer",
+          "minimum": 1,
+          "description": "Frozen number of independent run repetitions per (task, world, candidate) cell."
+        },
+        "random_seed": {
+          "type": "string",
+          "pattern": "^[a-z0-9]+(-[a-z0-9]+)*$",
+          "maxLength": 128,
+          "description": "Frozen seed for stratified candidate interleaving. Enters the evidence so execution order can be reviewed and rebuilt."
+        }
+      }
+    }
+  }
+}
