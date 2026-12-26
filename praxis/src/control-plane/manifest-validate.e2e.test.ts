@@ -22,8 +22,7 @@ afterEach(() => {
 });
 
 async function validateFixture(edit: (copy: Record<string, unknown>) => void) {
-  const document = edit ? mutate(loadDevFixture(), edit) : loadDevFixture();
-  const filePath = writeTempManifest(frozen(document));
+  const filePath = writeTempManifest(frozen(mutate(loadDevFixture(), edit)));
   const result = await runCli(["manifest", "validate", filePath, "--format", "json"]);
   return { result, filePath };
 }
@@ -169,6 +168,19 @@ describe("control plane: manifest validate", () => {
     });
 
     expectRejection(result, "SCHEMA_INVALID", "/common_config/budget/max_model_turns");
+  });
+
+  test("accepts concurrency limits above the formal defaults, which are defaults rather than caps", async () => {
+    const { result } = await validateFixture((copy) => {
+      section(section(copy, "common_config"), "concurrency").global = 20;
+      section(section(copy, "common_config"), "concurrency").per_candidate = 8;
+    });
+
+    expect(result.exitCode).toBe(0);
+    expect(result.json).toMatchObject({
+      ok: true,
+      data: { manifest: { manifest_id: "dev-synthetic-evaluation" } },
+    });
   });
 
   test("rejects identifiers that are not lower-case kebab-case", async () => {

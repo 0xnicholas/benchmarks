@@ -1,21 +1,31 @@
 import type { JSONValue, Sql } from "postgres";
-import type { ManifestRegistry, RegisteredManifest, RegistrationOutcome } from "./registry";
-import type { EvaluationManifest } from "./types";
+import type { EvaluationManifest, ManifestIdentity } from "./types";
 
-const manifestJson = (manifest: EvaluationManifest): JSONValue => manifest as unknown as JSONValue;
+export type RegistrationOutcome =
+  | { readonly status: "registered" }
+  | { readonly status: "already_registered" }
+  | { readonly status: "conflict"; readonly registeredContentHash: string };
+
+export interface RegisteredManifest {
+  readonly identity: ManifestIdentity;
+  readonly document: EvaluationManifest;
+  readonly registeredAt: string;
+}
 
 interface ManifestRow {
   readonly manifest_id: string;
   readonly manifest_version: string;
   readonly schema_version: number;
-  readonly formality: string;
-  readonly disclosure_level: string;
+  readonly formality: EvaluationManifest["formality"];
+  readonly disclosure_level: EvaluationManifest["disclosure_level"];
   readonly content_hash: string;
   readonly document: EvaluationManifest;
   readonly registered_at: Date | string;
 }
 
-export class PostgresManifestRegistry implements ManifestRegistry {
+const manifestJson = (manifest: EvaluationManifest): JSONValue => manifest as unknown as JSONValue;
+
+export class PostgresManifestRegistry {
   private readonly sql: Sql;
 
   constructor(sql: Sql) {
@@ -40,25 +50,17 @@ export class PostgresManifestRegistry implements ManifestRegistry {
     if (inserted.length > 0) {
       return { status: "registered" };
     }
-    const existing = await this.findContentHash(manifest.manifest_id, manifest.manifest_version);
+    const [existing] = await this.sql<{ content_hash: string }[]>`
+      SELECT content_hash FROM evaluation_manifests
+      WHERE manifest_id = ${manifest.manifest_id} AND manifest_version = ${manifest.manifest_version}`;
     if (existing === undefined) {
       throw new Error(
         `manifest ${manifest.manifest_id} ${manifest.manifest_version} vanished between insert and lookup`,
       );
     }
-    return existing === manifest.content_hash
+    return existing.content_hash === manifest.content_hash
       ? { status: "already_registered" }
-      : { status: "conflict", registeredContentHash: existing };
-  }
-
-  private async findContentHash(
-    manifestId: string,
-    manifestVersion: string,
-  ): Promise<string | undefined> {
-    const [row] = await this.sql<{ content_hash: string }[]>`
-      SELECT content_hash FROM evaluation_manifests
-      WHERE manifest_id = ${manifestId} AND manifest_version = ${manifestVersion}`;
-    return row?.content_hash;
+      : { status: "conflict", registeredContentHash: existing.content_hash };
   }
 
   async find(manifestId: string, manifestVersion: string): Promise<RegisteredManifest | undefined> {
@@ -69,17 +71,16 @@ export class PostgresManifestRegistry implements ManifestRegistry {
     if (row === undefined) {
       return undefined;
     }
-    const document = row.document;
     return {
       identity: {
         manifest_id: row.manifest_id,
         manifest_version: row.manifest_version,
         schema_version: row.schema_version,
-        formality: row.formality as EvaluationManifest["formality"],
-        disclosure_level: row.disclosure_level as EvaluationManifest["disclosure_level"],
+        formality: row.formality,
+        disclosure_level: row.disclosure_level,
         content_hash: row.content_hash,
       },
-      document,
+      document: row.document,
       registeredAt: new Date(row.registered_at).toISOString(),
     };
   }

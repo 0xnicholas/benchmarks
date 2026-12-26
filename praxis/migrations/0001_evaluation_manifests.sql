@@ -1,8 +1,3 @@
--- Owner: evaluation-definition module.
--- One row per registered (manifest_id, manifest_version). The pair is the idempotency key:
--- identical content replays as already_registered; different content under the same
--- version is rejected as a version conflict. Rows are never updated or deleted.
-
 CREATE TABLE evaluation_manifests (
     manifest_id       text        NOT NULL,
     manifest_version  text        NOT NULL,

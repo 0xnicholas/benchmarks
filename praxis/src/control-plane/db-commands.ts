@@ -11,7 +11,6 @@ export async function migrateDatabase(databaseUrlFlag: string | undefined) {
         outcome.applied.length === 0
           ? "database schema is up to date"
           : `applied ${outcome.applied.join(", ")}`,
-        `  ${outcome.applied.length} applied · ${outcome.pending} pending`,
       ],
       data: outcome,
     };

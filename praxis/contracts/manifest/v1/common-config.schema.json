@@ -82,9 +82,10 @@
       "additionalProperties": false,
       "required": ["global", "per_candidate"],
       "properties": {
-        "global": { "type": "integer", "minimum": 1, "maximum": 12 },
-        "per_candidate": { "type": "integer", "minimum": 1, "maximum": 4 }
-      }
+        "global": { "type": "integer", "minimum": 1 },
+        "per_candidate": { "type": "integer", "minimum": 1 }
+      },
+      "description": "Scheduling caps frozen for the whole plan. Defaults are 12 global and 4 per candidate; an operator may freeze other values before the plan starts, never during execution."
     }
   }
 }

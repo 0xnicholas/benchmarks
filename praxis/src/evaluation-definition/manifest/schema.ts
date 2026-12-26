@@ -1,7 +1,7 @@
 import commonSchema from "../../../contracts/manifest/v1/common.schema.json";
 import commonConfigSchema from "../../../contracts/manifest/v1/common-config.schema.json";
 import candidateSchema from "../../../contracts/manifest/v1/candidate.schema.json";
-import evidenceSchemaSchema from "../../../contracts/manifest/v1/evidence-schema.schema.json";
+import evidenceContractSchema from "../../../contracts/manifest/v1/evidence-schema.schema.json";
 import manifestSchema from "../../../contracts/manifest/v1/manifest.schema.json";
 import priceSnapshotSchema from "../../../contracts/manifest/v1/price-snapshot.schema.json";
 import scorerSchema from "../../../contracts/manifest/v1/scorer.schema.json";
@@ -23,7 +23,7 @@ const componentSchemas = [
   scorerSchema,
   statisticalPlanSchema,
   priceSnapshotSchema,
-  evidenceSchemaSchema,
+  evidenceContractSchema,
 ];
 
 const validator = createManifestValidator();

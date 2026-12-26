@@ -1,5 +1,4 @@
 import { componentCounts, manifestIdentity } from "../evaluation-definition/manifest/components";
-import type { Issue } from "../evaluation-definition/manifest/issues";
 import { PostgresManifestRegistry } from "../evaluation-definition/manifest/postgres-registry";
 import type { EvaluationManifest, ManifestIdentity } from "../evaluation-definition/manifest/types";
 import { validateManifest } from "../evaluation-definition/manifest/validate";
@@ -34,15 +33,11 @@ export interface ManifestShowData {
 export async function validateManifestFile(
   filePath: string,
 ): Promise<ControlPlaneResult<ManifestValidateData>> {
-  const parsed = await readJsonDocument(filePath);
-  if (!parsed.ok) {
-    return fileReadFailure("manifest.validate", filePath, parsed.message);
+  const loaded = await loadValidatedManifest("manifest.validate", filePath);
+  if (!loaded.ok) {
+    return loaded;
   }
-  const validation = validateManifest(parsed.document);
-  if (!validation.ok) {
-    return invalidManifest("manifest.validate", validation.issues, filePath);
-  }
-  const manifest = validation.manifest;
+  const manifest = loaded.manifest;
   const components = componentCounts(manifest);
   return ok(
     "manifest.validate",
@@ -58,15 +53,11 @@ export async function registerManifestFile(
   filePath: string,
   databaseUrlFlag: string | undefined,
 ): Promise<ControlPlaneResult<ManifestRegisterData>> {
-  const parsed = await readJsonDocument(filePath);
-  if (!parsed.ok) {
-    return fileReadFailure("manifest.register", filePath, parsed.message);
+  const loaded = await loadValidatedManifest("manifest.register", filePath);
+  if (!loaded.ok) {
+    return loaded;
   }
-  const validation = validateManifest(parsed.document);
-  if (!validation.ok) {
-    return invalidManifest("manifest.register", validation.issues, filePath);
-  }
-  const manifest = validation.manifest;
+  const manifest = loaded.manifest;
   const identity = manifestIdentity(manifest);
   const components = componentCounts(manifest);
   return withDatabase("manifest.register", databaseUrlFlag, async (sql) => {
@@ -132,6 +123,40 @@ export async function showManifest(
   });
 }
 
+async function loadValidatedManifest(
+  command: ManifestCommand,
+  filePath: string,
+): Promise<{ ok: true; manifest: EvaluationManifest } | ErrorResult> {
+  let document: unknown;
+  try {
+    document = JSON.parse(await Bun.file(filePath).text());
+  } catch (error) {
+    const message = error instanceof Error ? error.message : String(error);
+    return fail(command, [`cannot read ${filePath}: ${message}`], {
+      code: "FILE_READ_FAILED",
+      message,
+    });
+  }
+  const validation = validateManifest(document);
+  if (validation.ok) {
+    return { ok: true, manifest: validation.manifest };
+  }
+  return fail(
+    command,
+    [
+      `invalid manifest ${filePath}`,
+      ...validation.issues.map(
+        (issue) => `  ${issue.path || "/"}: ${issue.code} — ${issue.message}`,
+      ),
+    ],
+    {
+      code: "INVALID_MANIFEST",
+      message: `manifest ${filePath} failed validation`,
+      issues: validation.issues,
+    },
+  );
+}
+
 function describeManifest(
   manifest: EvaluationManifest,
   components: ManifestComponents,
@@ -141,36 +166,4 @@ function describeManifest(
     `  content ${manifest.content_hash}`,
     `  tasks ${components.tasks} · worlds ${components.worlds} · candidates ${components.candidates} · scorers ${components.scorers}`,
   ];
-}
-
-function invalidManifest(
-  command: ManifestCommand,
-  issues: readonly Issue[],
-  filePath: string,
-): ErrorResult {
-  return fail(
-    command,
-    [
-      `invalid manifest ${filePath}`,
-      ...issues.map((issue) => `  ${issue.path || "/"}: ${issue.code} — ${issue.message}`),
-    ],
-    { code: "INVALID_MANIFEST", message: `manifest ${filePath} failed validation`, issues },
-  );
-}
-
-function fileReadFailure(command: ManifestCommand, filePath: string, message: string): ErrorResult {
-  return fail(command, [`cannot read ${filePath}: ${message}`], {
-    code: "FILE_READ_FAILED",
-    message,
-  });
-}
-
-async function readJsonDocument(
-  filePath: string,
-): Promise<{ ok: true; document: unknown } | { ok: false; message: string }> {
-  try {
-    return { ok: true, document: JSON.parse(await Bun.file(filePath).text()) };
-  } catch (error) {
-    return { ok: false, message: error instanceof Error ? error.message : String(error) };
-  }
 }

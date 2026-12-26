@@ -18,10 +18,6 @@ export function loadDevFixture(): JsonRecord {
   return JSON.parse(readFileSync(DEV_FIXTURE_PATH, "utf8")) as JsonRecord;
 }
 
-export function readJson(filePath: string): JsonRecord {
-  return JSON.parse(readFileSync(filePath, "utf8")) as JsonRecord;
-}
-
 export function mutate(document: JsonRecord, edit: (copy: JsonRecord) => void): JsonRecord {
   const copy = structuredClone(document);
   edit(copy);
@@ -34,12 +30,8 @@ export function frozen(document: JsonRecord): JsonRecord {
 
 const temporaryDirectories: string[] = [];
 
-export function writeTempManifest(document: unknown, fileName = "manifest.json"): string {
-  const directory = mkdtempSync(path.join(tmpdir(), "praxis-manifest-"));
-  temporaryDirectories.push(directory);
-  const filePath = path.join(directory, fileName);
-  writeFileSync(filePath, `${JSON.stringify(document, null, 2)}\n`);
-  return filePath;
+export function writeTempManifest(document: unknown): string {
+  return writeTempFile(`${JSON.stringify(document, null, 2)}\n`, "manifest.json");
 }
 
 export function writeTempFile(contents: string, fileName: string): string {

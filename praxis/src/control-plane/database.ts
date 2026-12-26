@@ -34,7 +34,7 @@ export async function withDatabase<T>(
   }
 }
 
-export function storageFailure(command: CommandName, error: unknown): ErrorResult {
+function storageFailure(command: CommandName, error: unknown): ErrorResult {
   const message = describeStorageError(error);
   return fail(command, [`storage error: ${message}`], { code: "STORAGE_ERROR", message });
 }
