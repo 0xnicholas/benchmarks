@@ -1,0 +1,63 @@
+import {
+  ModelTransportError,
+  type FakeScript,
+  type FakeScriptStep,
+  type ModelAdapter,
+  type ModelRequest,
+  type ModelResponse,
+} from "./model-adapter";
+
+export interface FakeModelAdapterOptions {
+  readonly script: FakeScript;
+  readonly defaultVersionFingerprint: string;
+}
+
+export class FakeModelAdapter implements ModelAdapter {
+  readonly #script: FakeScript;
+  readonly #defaultVersionFingerprint: string;
+  #cursor = 0;
+
+  constructor(options: FakeModelAdapterOptions) {
+    this.#script = options.script;
+    this.#defaultVersionFingerprint = options.defaultVersionFingerprint;
+  }
+
+  complete(request: ModelRequest): Promise<ModelResponse> {
+    const step = this.#script.steps[this.#cursor];
+    this.#cursor += 1;
+    if (step === undefined) {
+      return Promise.reject(
+        new Error(
+          `fake script exhausted after ${this.#script.steps.length} step(s) for ${request.model_id}`,
+        ),
+      );
+    }
+    return Promise.resolve(resolveStep(step, this.#cursor, this.#fingerprint()));
+  }
+
+  #fingerprint(): string {
+    return this.#script.version_fingerprint ?? this.#defaultVersionFingerprint;
+  }
+}
+
+export function resolveStep(
+  step: FakeScriptStep,
+  sequence: number,
+  versionFingerprint: string,
+): ModelResponse {
+  if (step.type === "transport_error") {
+    throw new ModelTransportError(
+      step.failure_class,
+      step.message,
+      step.request_id ?? `fake_req_${sequence}`,
+    );
+  }
+  return {
+    content: step.content,
+    final: step.final ?? true,
+    version_fingerprint: versionFingerprint,
+    provider_request_id: step.request_id ?? `fake_req_${sequence}`,
+    usage: { ...step.usage },
+    deliverables: (step.deliverables ?? []).map((item) => ({ ...item })),
+  };
+}

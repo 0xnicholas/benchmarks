@@ -6,6 +6,8 @@ export type CommandName =
   | "manifest.register"
   | "manifest.show"
   | "plan.preview"
+  | "run.start"
+  | "run.show"
   | "db.migrate";
 
 export type ErrorCode =
@@ -14,6 +16,8 @@ export type ErrorCode =
   | "VERSION_CONFLICT"
   | "NOT_FOUND"
   | "FILE_READ_FAILED"
+  | "INVALID_SCRIPT"
+  | "UNSUPPORTED_ADAPTER"
   | "STORAGE_ERROR";
 
 export interface OkResult<T> {
@@ -60,11 +64,16 @@ Usage:
   praxis manifest register <manifest.json>                 Validate and idempotently register a manifest
   praxis manifest show <manifest_id> --version <version>   Show a registered manifest
   praxis plan preview <manifest_id> --version <version>    Preview the deterministic run plan of a registered manifest
+  praxis run start <manifest_id> --version <version> --run-id <planned_run_id> [--script <fake-script.json>]
+                                                          Start one planned fake-adapter run and execute Attempt 1
+  praxis run show <run_id>                                Show a run record, attempts and ordered run events
   praxis db migrate                                       Apply pending database migrations
 
 Options:
   --format <text|json>    Output rendering (default: text)
   --database-url <url>    PostgreSQL URL (default: PRAXIS_DATABASE_URL)
+  --run-id <run_id>       Planned run identifier from "praxis plan preview" (for run start)
+  --script <path>         Fake adapter script JSON file (for run start; a deterministic fake script is used when omitted)
   --help                  Show this help
 
 Every command prints a machine-readable result (ok, summary, data or error) and exits 0 on

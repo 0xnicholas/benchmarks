@@ -2,7 +2,7 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://github.com/0xnicholas/benchmarks/praxis/contracts/manifest/v1/common-config.schema.json",
   "title": "Praxis CommonTaskConfig v1",
-  "description": "The common task configuration shared by every candidate in an evaluation: per-attempt budgets, hard call timeouts, the retry policy and concurrency limits. Only model adapters differ between candidates; this document never carries candidate-specific tuning.",
+  "description": "The common task configuration shared by every candidate in an evaluation: context policy, per-attempt budgets, hard call timeouts, the retry policy and concurrency limits. Only model adapters differ between candidates; this document never carries candidate-specific tuning.",
   "type": "object",
   "additionalProperties": false,
   "required": [
@@ -11,6 +11,7 @@
     "version",
     "disclosure_level",
     "content_hash",
+    "context_policy",
     "budget",
     "timeouts",
     "retry_policy",
@@ -22,6 +23,16 @@
     "version": { "$ref": "common.schema.json#/$defs/version" },
     "disclosure_level": { "$ref": "common.schema.json#/$defs/disclosureLevel" },
     "content_hash": { "$ref": "common.schema.json#/$defs/contentHash" },
+    "context_policy": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["strategy", "max_input_tokens"],
+      "properties": {
+        "strategy": { "enum": ["keep_recent_turns", "fail_on_overflow"] },
+        "max_input_tokens": { "type": "integer", "minimum": 64, "maximum": 272000 }
+      },
+      "description": "Common context-window policy applied by the agent loop before each model call."
+    },
     "budget": {
       "type": "object",
       "additionalProperties": false,

@@ -291,6 +291,30 @@ describe("control plane: manifest validate", () => {
 
     expectRejection(result, "INVALID_REFERENCE", "/candidates/1");
   });
+
+  test("requires a frozen task prompt and common context policy", async () => {
+    const missingPrompt = await validateFixture((copy) => {
+      delete tasks(copy)[0]!.prompt;
+    });
+    const missingContextPolicy = await validateFixture((copy) => {
+      delete section(copy, "common_config").context_policy;
+    });
+
+    expectRejection(missingPrompt.result, "SCHEMA_INVALID", "/task_set/tasks/0");
+    expectRejection(missingContextPolicy.result, "SCHEMA_INVALID", "/common_config");
+  });
+
+  test("rejects candidate-specific budget or prompt overrides inside adapter config", async () => {
+    const adapterBudget = await validateFixture((copy) => {
+      section(list(copy, "candidates")[0]!, "adapter").budget = { max_model_turns: 99 };
+    });
+    const adapterPrompt = await validateFixture((copy) => {
+      section(list(copy, "candidates")[0]!, "adapter").system_prompt = "candidate override";
+    });
+
+    expectRejection(adapterBudget.result, "SCHEMA_INVALID", "/candidates/0/adapter");
+    expectRejection(adapterPrompt.result, "SCHEMA_INVALID", "/candidates/0/adapter");
+  });
 });
 
 describe("control plane: material disclosure levels", () => {

@@ -47,9 +47,9 @@ describe.skipIf(!postgresAvailable)("control plane: manifest registration on Pos
     expect(first.json).toMatchObject({
       ok: true,
       command: "db.migrate",
-      data: { applied: ["0001_evaluation_manifests"] },
+      data: { applied: ["0001_evaluation_manifests", "0002_task_runs"] },
     });
-    expect(first.stdout).toContain("applied 0001_evaluation_manifests");
+    expect(first.stdout).toContain("applied 0001_evaluation_manifests, 0002_task_runs");
     expect(second.exitCode).toBe(0);
     expect(second.json).toMatchObject({ ok: true, data: { applied: [] } });
     expect(second.stdout).toContain("database schema is up to date");

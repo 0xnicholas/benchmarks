@@ -1,0 +1,559 @@
+import { createHash } from "node:crypto";
+import type { JSONValue, Sql, TransactionSql } from "postgres";
+import type { LoopFailure, LoopModelCallRecord } from "../../task-execution/agent-loop";
+import type { ModelMessage } from "../../task-execution/model-adapter";
+
+export const INFORMAL_RUN_NOTICE =
+  "Informal synthetic development run output; not a formal evaluation result.";
+export const INFORMAL_DELIVERABLE_NOTICE =
+  "Informal fake deliverable; not for evaluation release or model ranking.";
+
+export interface RunRecordView {
+  readonly schema_version: 1;
+  readonly run_id: string;
+  readonly plan_id: string;
+  readonly manifest: {
+    readonly manifest_id: string;
+    readonly manifest_version: string;
+    readonly content_hash: string;
+  };
+  readonly task_id: string;
+  readonly public_code: string;
+  readonly world_id: string;
+  readonly candidate_id: string;
+  readonly blinded_candidate_id: string;
+  readonly repetition: number;
+  readonly common_config: {
+    readonly common_config_id: string;
+    readonly version: string;
+    readonly content_hash: string;
+  };
+  readonly price_snapshot: {
+    readonly price_snapshot_id: string;
+    readonly version: string;
+    readonly content_hash: string;
+  };
+  readonly formality: "formal" | "informal";
+  readonly notice: string;
+  readonly execution_status: string;
+  readonly validity_status: string;
+  readonly scoring_status: string;
+  readonly cost_status: string;
+  readonly stop_reason: string | null;
+  readonly failure: LoopFailure | null;
+  readonly started_at: string;
+  readonly finished_at: string | null;
+}
+
+export interface ModelCallView {
+  readonly model_call_id: string;
+  readonly run_id: string;
+  readonly attempt_id: string;
+  readonly turn_number: number;
+  readonly model_id: string;
+  readonly version_fingerprint: string | null;
+  readonly provider_request_id: string | null;
+  readonly status: string;
+  readonly request_messages: readonly ModelMessage[];
+  readonly response_content: string | null;
+  readonly usage: { readonly input_tokens: number; readonly output_tokens: number } | null;
+  readonly error: {
+    readonly failure_class: string;
+    readonly message: string;
+    readonly provider_request_id: string | null;
+  } | null;
+  readonly created_at: string;
+}
+
+export interface DeliverableView {
+  readonly deliverable_id: string;
+  readonly run_id: string;
+  readonly attempt_id: string;
+  readonly deliverable_index: number;
+  readonly name: string;
+  readonly media_type: string;
+  readonly content: string;
+  readonly content_sha256: string;
+  readonly formality: "informal";
+  readonly notice: string;
+  readonly created_at: string;
+}
+
+export interface AttemptView {
+  readonly attempt_id: string;
+  readonly run_id: string;
+  readonly attempt_number: number;
+  readonly execution_status: string;
+  readonly stop_reason: string | null;
+  readonly failure: LoopFailure | null;
+  readonly adapter: {
+    readonly kind: string;
+    readonly adapter_version: string;
+    readonly expected_version_fingerprint: string;
+    readonly reported_version_fingerprint: string | null;
+  };
+  readonly started_at: string;
+  readonly finished_at: string | null;
+  readonly model_calls: readonly ModelCallView[];
+  readonly deliverables: readonly DeliverableView[];
+}
+
+export interface RunEventView {
+  readonly run_id: string;
+  readonly sequence: number;
+  readonly attempt_id: string | null;
+  readonly event_type: string;
+  readonly schema_version: 1;
+  readonly occurred_at: string;
+  readonly data: Record<string, unknown>;
+}
+
+export interface RunDetailView {
+  readonly run: RunRecordView;
+  readonly attempts: readonly AttemptView[];
+  readonly events: readonly RunEventView[];
+}
+
+export interface NewRunInput {
+  readonly run_id: string;
+  readonly plan_id: string;
+  readonly plan_position: number;
+  readonly manifest_id: string;
+  readonly manifest_version: string;
+  readonly manifest_content_hash: string;
+  readonly task_id: string;
+  readonly public_code: string;
+  readonly world_id: string;
+  readonly candidate_id: string;
+  readonly blinded_candidate_id: string;
+  readonly repetition: number;
+  readonly wave: number;
+  readonly stratum: number;
+  readonly common_config_id: string;
+  readonly common_config_version: string;
+  readonly common_config_hash: string;
+  readonly price_snapshot_id: string;
+  readonly price_snapshot_version: string;
+  readonly price_snapshot_hash: string;
+  readonly formality: "formal" | "informal";
+  readonly attempt_id: string;
+  readonly adapter_kind: string;
+  readonly adapter_version: string;
+  readonly expected_version_fingerprint: string;
+  readonly started_at: string;
+}
+
+type Executor = Sql | TransactionSql;
+
+interface RunRow {
+  readonly run_id: string;
+  readonly plan_id: string;
+  readonly manifest_id: string;
+  readonly manifest_version: string;
+  readonly manifest_content_hash: string;
+  readonly task_id: string;
+  readonly public_code: string;
+  readonly world_id: string;
+  readonly candidate_id: string;
+  readonly blinded_candidate_id: string;
+  readonly repetition: number;
+  readonly common_config_id: string;
+  readonly common_config_version: string;
+  readonly common_config_hash: string;
+  readonly price_snapshot_id: string;
+  readonly price_snapshot_version: string;
+  readonly price_snapshot_hash: string;
+  readonly formality: "formal" | "informal";
+  readonly execution_status: string;
+  readonly validity_status: string;
+  readonly scoring_status: string;
+  readonly cost_status: string;
+  readonly stop_reason: string | null;
+  readonly failure: LoopFailure | null;
+  readonly started_at: Date | string;
+  readonly finished_at: Date | string | null;
+}
+
+interface AttemptRow {
+  readonly attempt_id: string;
+  readonly run_id: string;
+  readonly attempt_number: number;
+  readonly execution_status: string;
+  readonly stop_reason: string | null;
+  readonly failure: LoopFailure | null;
+  readonly adapter_kind: string;
+  readonly adapter_version: string;
+  readonly expected_version_fingerprint: string;
+  readonly reported_version_fingerprint: string | null;
+  readonly started_at: Date | string;
+  readonly finished_at: Date | string | null;
+}
+
+interface ModelCallRow {
+  readonly model_call_id: string;
+  readonly run_id: string;
+  readonly attempt_id: string;
+  readonly turn_number: number;
+  readonly model_id: string;
+  readonly version_fingerprint: string | null;
+  readonly provider_request_id: string | null;
+  readonly status: string;
+  readonly request_messages: ModelMessage[];
+  readonly response_content: string | null;
+  readonly usage: { input_tokens: number; output_tokens: number } | null;
+  readonly error: ModelCallView["error"];
+  readonly created_at: Date | string;
+}
+
+interface DeliverableRow {
+  readonly deliverable_id: string;
+  readonly run_id: string;
+  readonly attempt_id: string;
+  readonly deliverable_index: number;
+  readonly name: string;
+  readonly media_type: string;
+  readonly content: string;
+  readonly content_sha256: string;
+  readonly formality: "informal";
+  readonly notice: string;
+  readonly created_at: Date | string;
+}
+
+interface EventRow {
+  readonly run_id: string;
+  readonly sequence: number;
+  readonly attempt_id: string | null;
+  readonly event_type: string;
+  readonly occurred_at: Date | string;
+  readonly data: Record<string, unknown>;
+}
+
+export class PostgresRunStore {
+  readonly #sql: Sql;
+
+  constructor(sql: Sql) {
+    this.#sql = sql;
+  }
+
+  async findByRunId(runId: string): Promise<RunDetailView | undefined> {
+    const [row] = await this.#sql<RunRow[]>`SELECT * FROM task_runs WHERE run_id = ${runId}`;
+    if (row === undefined) {
+      return undefined;
+    }
+    const attempts = await this.#sql<AttemptRow[]>`
+      SELECT * FROM attempts WHERE run_id = ${runId} ORDER BY attempt_number`;
+    const calls = await this.#sql<ModelCallRow[]>`
+      SELECT * FROM model_calls WHERE run_id = ${runId} ORDER BY attempt_id, turn_number`;
+    const deliverables = await this.#sql<DeliverableRow[]>`
+      SELECT * FROM attempt_deliverables WHERE run_id = ${runId} ORDER BY attempt_id, deliverable_index`;
+    const events = await this.#sql<EventRow[]>`
+      SELECT * FROM run_events WHERE run_id = ${runId} ORDER BY sequence`;
+
+    return {
+      run: {
+        schema_version: 1,
+        run_id: row.run_id,
+        plan_id: row.plan_id,
+        manifest: {
+          manifest_id: row.manifest_id,
+          manifest_version: row.manifest_version,
+          content_hash: row.manifest_content_hash,
+        },
+        task_id: row.task_id,
+        public_code: row.public_code,
+        world_id: row.world_id,
+        candidate_id: row.candidate_id,
+        blinded_candidate_id: row.blinded_candidate_id,
+        repetition: row.repetition,
+        common_config: {
+          common_config_id: row.common_config_id,
+          version: row.common_config_version,
+          content_hash: row.common_config_hash,
+        },
+        price_snapshot: {
+          price_snapshot_id: row.price_snapshot_id,
+          version: row.price_snapshot_version,
+          content_hash: row.price_snapshot_hash,
+        },
+        formality: row.formality,
+        notice: INFORMAL_RUN_NOTICE,
+        execution_status: row.execution_status,
+        validity_status: row.validity_status,
+        scoring_status: row.scoring_status,
+        cost_status: row.cost_status,
+        stop_reason: row.stop_reason,
+        failure: row.failure,
+        started_at: toIso(row.started_at),
+        finished_at: row.finished_at === null ? null : toIso(row.finished_at),
+      },
+      attempts: attempts.map((attempt) => ({
+        attempt_id: attempt.attempt_id,
+        run_id: attempt.run_id,
+        attempt_number: attempt.attempt_number,
+        execution_status: attempt.execution_status,
+        stop_reason: attempt.stop_reason,
+        failure: attempt.failure,
+        adapter: {
+          kind: attempt.adapter_kind,
+          adapter_version: attempt.adapter_version,
+          expected_version_fingerprint: attempt.expected_version_fingerprint,
+          reported_version_fingerprint: attempt.reported_version_fingerprint,
+        },
+        started_at: toIso(attempt.started_at),
+        finished_at: attempt.finished_at === null ? null : toIso(attempt.finished_at),
+        model_calls: calls
+          .filter((call) => call.attempt_id === attempt.attempt_id)
+          .map((call) => ({
+            model_call_id: call.model_call_id,
+            run_id: call.run_id,
+            attempt_id: call.attempt_id,
+            turn_number: call.turn_number,
+            model_id: call.model_id,
+            version_fingerprint: call.version_fingerprint,
+            provider_request_id: call.provider_request_id,
+            status: call.status,
+            request_messages: call.request_messages,
+            response_content: call.response_content,
+            usage: call.usage,
+            error: call.error,
+            created_at: toIso(call.created_at),
+          })),
+        deliverables: deliverables
+          .filter((item) => item.attempt_id === attempt.attempt_id)
+          .map((item) => ({
+            deliverable_id: item.deliverable_id,
+            run_id: item.run_id,
+            attempt_id: item.attempt_id,
+            deliverable_index: item.deliverable_index,
+            name: item.name,
+            media_type: item.media_type,
+            content: item.content,
+            content_sha256: item.content_sha256,
+            formality: item.formality,
+            notice: item.notice,
+            created_at: toIso(item.created_at),
+          })),
+      })),
+      events: events.map((event) => ({
+        run_id: event.run_id,
+        sequence: event.sequence,
+        attempt_id: event.attempt_id,
+        event_type: event.event_type,
+        schema_version: 1,
+        occurred_at: toIso(event.occurred_at),
+        data: event.data,
+      })),
+    };
+  }
+
+  async createRunning(input: NewRunInput): Promise<void> {
+    await this.#sql.begin(async (tx) => {
+      await tx`
+        INSERT INTO task_runs (
+          run_id, plan_id, plan_position, manifest_id, manifest_version, manifest_content_hash,
+          task_id, public_code, world_id, candidate_id, blinded_candidate_id, repetition, wave, stratum,
+          common_config_id, common_config_version, common_config_hash,
+          price_snapshot_id, price_snapshot_version, price_snapshot_hash,
+          formality, execution_status, validity_status, scoring_status, cost_status, started_at
+        ) VALUES (
+          ${input.run_id}, ${input.plan_id}, ${input.plan_position}, ${input.manifest_id}, ${input.manifest_version}, ${input.manifest_content_hash},
+          ${input.task_id}, ${input.public_code}, ${input.world_id}, ${input.candidate_id}, ${input.blinded_candidate_id}, ${input.repetition}, ${input.wave}, ${input.stratum},
+          ${input.common_config_id}, ${input.common_config_version}, ${input.common_config_hash},
+          ${input.price_snapshot_id}, ${input.price_snapshot_version}, ${input.price_snapshot_hash},
+          ${input.formality}, 'running', 'valid', 'pending', 'pending_aggregation', ${input.started_at}
+        )`;
+      await tx`
+        INSERT INTO attempts (
+          attempt_id, run_id, attempt_number, execution_status,
+          adapter_kind, adapter_version, expected_version_fingerprint, started_at
+        ) VALUES (
+          ${input.attempt_id}, ${input.run_id}, 1, 'running',
+          ${input.adapter_kind}, ${input.adapter_version}, ${input.expected_version_fingerprint}, ${input.started_at}
+        )`;
+      await appendEvent(tx, {
+        run_id: input.run_id,
+        attempt_id: null,
+        event_type: "run.started",
+        occurred_at: input.started_at,
+        data: {
+          plan_id: input.plan_id,
+          manifest_id: input.manifest_id,
+          manifest_version: input.manifest_version,
+          manifest_content_hash: input.manifest_content_hash,
+          task_id: input.task_id,
+          public_code: input.public_code,
+          world_id: input.world_id,
+          candidate_id: input.candidate_id,
+          blinded_candidate_id: input.blinded_candidate_id,
+        },
+      });
+      await appendEvent(tx, {
+        run_id: input.run_id,
+        attempt_id: input.attempt_id,
+        event_type: "attempt.started",
+        occurred_at: input.started_at,
+        data: { attempt_id: input.attempt_id, attempt_number: 1 },
+      });
+    });
+  }
+
+  async recordModelCall(
+    input: {
+      readonly run_id: string;
+      readonly attempt_id: string;
+      readonly model_id: string;
+      readonly model_call_id: string;
+      readonly occurred_at: string;
+    } & LoopModelCallRecord,
+  ): Promise<readonly string[]> {
+    const response = input.response;
+    const deliverables = (response?.deliverables ?? []).map((item, index) => ({
+      deliverable_id: derivedId("del", `${input.model_call_id}:${index}`),
+      deliverable_index: index,
+      name: item.name,
+      media_type: item.media_type,
+      content: item.content,
+      content_sha256: `sha256:${createHash("sha256").update(item.content, "utf8").digest("hex")}`,
+    }));
+
+    await this.#sql.begin(async (tx) => {
+      await tx`
+        INSERT INTO model_calls (
+          model_call_id, run_id, attempt_id, turn_number, model_id, version_fingerprint,
+          provider_request_id, status, request_messages, response_content, usage, error, created_at
+        ) VALUES (
+          ${input.model_call_id}, ${input.run_id}, ${input.attempt_id}, ${input.turn_number}, ${input.model_id},
+          ${response?.version_fingerprint ?? null},
+          ${response?.provider_request_id ?? input.error?.provider_request_id ?? null},
+          ${response !== null ? "succeeded" : "transport_error"},
+          ${tx.json(input.request_messages as unknown as JSONValue)},
+          ${response?.content ?? null},
+          ${response === null ? null : tx.json({ ...response.usage } as unknown as JSONValue)},
+          ${input.error === null ? null : tx.json(input.error as unknown as JSONValue)},
+          ${input.occurred_at}
+        )`;
+      for (const deliverable of deliverables) {
+        await tx`
+          INSERT INTO attempt_deliverables (
+            deliverable_id, run_id, attempt_id, deliverable_index, name, media_type,
+            content, content_sha256, formality, notice, created_at
+          ) VALUES (
+            ${deliverable.deliverable_id}, ${input.run_id}, ${input.attempt_id}, ${deliverable.deliverable_index},
+            ${deliverable.name}, ${deliverable.media_type}, ${deliverable.content}, ${deliverable.content_sha256},
+            'informal', ${INFORMAL_DELIVERABLE_NOTICE}, ${input.occurred_at}
+          )`;
+      }
+      await appendEvent(tx, {
+        run_id: input.run_id,
+        attempt_id: input.attempt_id,
+        event_type: response !== null ? "model.call.succeeded" : "model.call.transport_error",
+        occurred_at: input.occurred_at,
+        data: {
+          model_call_id: input.model_call_id,
+          attempt_id: input.attempt_id,
+          turn_number: input.turn_number,
+          status: response !== null ? "succeeded" : "transport_error",
+          ...(response !== null ? { usage: response.usage } : { error: input.error }),
+        },
+      });
+      for (const deliverable of deliverables) {
+        await appendEvent(tx, {
+          run_id: input.run_id,
+          attempt_id: input.attempt_id,
+          event_type: "deliverable.recorded",
+          occurred_at: input.occurred_at,
+          data: {
+            deliverable_id: deliverable.deliverable_id,
+            attempt_id: input.attempt_id,
+            name: deliverable.name,
+            content_sha256: deliverable.content_sha256,
+          },
+        });
+      }
+    });
+    return deliverables.map((item) => item.deliverable_id);
+  }
+
+  async finishExecution(input: {
+    readonly run_id: string;
+    readonly attempt_id: string;
+    readonly execution_status: "succeeded" | "failed";
+    readonly stop_reason: string;
+    readonly failure: LoopFailure | null;
+    readonly reported_version_fingerprint: string | null;
+    readonly finished_at: string;
+  }): Promise<void> {
+    await this.#sql.begin(async (tx) => {
+      await tx`
+        UPDATE attempts
+        SET execution_status = ${input.execution_status},
+            stop_reason = ${input.stop_reason},
+            failure = ${input.failure === null ? null : tx.json(input.failure as unknown as JSONValue)},
+            reported_version_fingerprint = COALESCE(${input.reported_version_fingerprint}, reported_version_fingerprint),
+            finished_at = ${input.finished_at}
+        WHERE run_id = ${input.run_id} AND attempt_id = ${input.attempt_id}`;
+      await tx`
+        UPDATE task_runs
+        SET execution_status = ${input.execution_status},
+            validity_status = 'valid',
+            scoring_status = 'pending',
+            cost_status = 'pending_aggregation',
+            stop_reason = ${input.stop_reason},
+            failure = ${input.failure === null ? null : tx.json(input.failure as unknown as JSONValue)},
+            finished_at = ${input.finished_at}
+        WHERE run_id = ${input.run_id}`;
+      await appendEvent(tx, {
+        run_id: input.run_id,
+        attempt_id: input.attempt_id,
+        event_type: "attempt.finished",
+        occurred_at: input.finished_at,
+        data: {
+          attempt_id: input.attempt_id,
+          execution_status: input.execution_status,
+          stop_reason: input.stop_reason,
+        },
+      });
+      await appendEvent(tx, {
+        run_id: input.run_id,
+        attempt_id: null,
+        event_type: "run.finished",
+        occurred_at: input.finished_at,
+        data: {
+          run_id: input.run_id,
+          execution_status: input.execution_status,
+          validity_status: "valid",
+          scoring_status: "pending",
+          cost_status: "pending_aggregation",
+          stop_reason: input.stop_reason,
+        },
+      });
+    });
+  }
+}
+
+async function appendEvent(
+  db: Executor,
+  event: {
+    readonly run_id: string;
+    readonly attempt_id: string | null;
+    readonly event_type: string;
+    readonly occurred_at: string;
+    readonly data: Record<string, unknown>;
+  },
+): Promise<void> {
+  await db`SELECT run_id FROM task_runs WHERE run_id = ${event.run_id} FOR UPDATE`;
+  const [row] = await db<{ max_seq: number }[]>`
+    SELECT COALESCE(MAX(sequence), 0)::int AS max_seq FROM run_events WHERE run_id = ${event.run_id}`;
+  const sequence = (row?.max_seq ?? 0) + 1;
+  await db`
+    INSERT INTO run_events (run_id, sequence, attempt_id, event_type, occurred_at, data)
+    VALUES (${event.run_id}, ${sequence}, ${event.attempt_id}, ${event.event_type}, ${event.occurred_at}, ${db.json(event.data as JSONValue)})`;
+}
+
+export function derivedId(prefix: string, seed: string): string {
+  return `${prefix}_${createHash("sha256").update(seed, "utf8").digest("hex").slice(0, 32)}`;
+}
+
+function toIso(value: Date | string): string {
+  return value instanceof Date ? value.toISOString() : new Date(value).toISOString();
+}

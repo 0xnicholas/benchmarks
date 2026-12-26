@@ -2,7 +2,7 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://github.com/0xnicholas/benchmarks/praxis/contracts/manifest/v1/task-set.schema.json",
   "title": "Praxis TaskSet v1",
-  "description": "A frozen task set version: the list of tasks with their public codes, world bindings and scorer references. Task content itself lives in the bound world snapshots.",
+  "description": "A frozen task set version: the list of tasks with their public codes, task prompts, world bindings and scorer references. Supporting materials live in the bound world snapshots.",
   "type": "object",
   "additionalProperties": false,
   "required": ["schema_version", "task_set_id", "version", "formality", "disclosure_level", "content_hash", "tasks"],
@@ -23,7 +23,7 @@
     "task": {
       "type": "object",
       "additionalProperties": false,
-      "required": ["task_id", "public_code", "title", "task_family", "world_ids", "scorer_ids"],
+      "required": ["task_id", "public_code", "title", "prompt", "task_family", "world_ids", "scorer_ids"],
       "properties": {
         "task_id": { "$ref": "common.schema.json#/$defs/identifier" },
         "public_code": {
@@ -33,6 +33,12 @@
           "description": "Public task code used to reference the task in disclosed material. It is distinct from the internal task_id and from any canary identifier."
         },
         "title": { "type": "string", "minLength": 1, "maxLength": 512 },
+        "prompt": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 32768,
+          "description": "Frozen task instruction handed to the common agent loop. Never overridden by a candidate adapter."
+        },
         "task_family": { "$ref": "common.schema.json#/$defs/identifier" },
         "world_ids": {
           "type": "array",
