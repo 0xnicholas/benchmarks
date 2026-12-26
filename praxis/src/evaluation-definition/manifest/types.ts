@@ -11,7 +11,7 @@ export interface Task {
   readonly task_id: string;
   readonly public_code: string;
   readonly title: string;
-  readonly prompt: string;
+  readonly prompt?: string;
   readonly task_family: string;
   readonly world_ids: readonly string[];
   readonly scorer_ids: readonly string[];
@@ -76,7 +76,7 @@ export interface ContextPolicy {
 export interface CommonTaskConfig extends ComponentBase {
   readonly common_config_id: string;
   readonly version: string;
-  readonly context_policy: ContextPolicy;
+  readonly context_policy?: ContextPolicy;
   readonly budget: AttemptBudget;
   readonly timeouts: CallTimeouts;
   readonly retry_policy: RetryPolicy;

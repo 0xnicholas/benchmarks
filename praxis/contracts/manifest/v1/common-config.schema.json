@@ -11,7 +11,6 @@
     "version",
     "disclosure_level",
     "content_hash",
-    "context_policy",
     "budget",
     "timeouts",
     "retry_policy",

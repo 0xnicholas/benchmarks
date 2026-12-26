@@ -42,14 +42,16 @@ const errorScript: FakeScript = {
   ],
 };
 
-const request: ModelRequest = {
+const request: ModelRequest = Object.freeze({
   model_id: "fake-model-alpha",
-  messages: [{ role: "user", content: "Manifest task prompt" }],
-};
+  messages: Object.freeze([
+    Object.freeze({ role: "user" as const, content: "Manifest task prompt" }),
+  ]),
+});
 
 interface AdapterHarness {
   readonly adapter: ModelAdapter;
-  readonly seenMessages: readonly (readonly ModelMessage[])[];
+  readonly seenMessages?: readonly (readonly ModelMessage[])[];
 }
 
 function runModelAdapterContract(
@@ -71,7 +73,10 @@ function runModelAdapterContract(
           { name: "status-note.md", media_type: "text/markdown", content: "Synthetic deliverable" },
         ],
       });
-      expect(harness.seenMessages).toEqual([[{ role: "user", content: "Manifest task prompt" }]]);
+      expect(request.messages).toEqual([{ role: "user", content: "Manifest task prompt" }]);
+      if (harness.seenMessages !== undefined) {
+        expect(harness.seenMessages).toEqual([[{ role: "user", content: "Manifest task prompt" }]]);
+      }
     });
 
     test("surfaces transport errors with normalized failure class and request id", async () => {
@@ -119,7 +124,7 @@ runModelAdapterContract("FakeCandidateAdapter", (script) => {
     },
     script,
   );
-  return { adapter: candidate, seenMessages: candidate.observedMessages };
+  return { adapter: candidate };
 });
 
 describe("CandidateAdapter boundary", () => {

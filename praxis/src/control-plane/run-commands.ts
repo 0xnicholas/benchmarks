@@ -12,7 +12,7 @@ import { FakeCandidateAdapter } from "../task-execution/candidate-adapter";
 import type { FakeScript } from "../task-execution/model-adapter";
 import { defaultFakeScript, validateFakeScript } from "../task-execution/fake-script";
 import { withDatabase } from "./database";
-import { type ControlPlaneResult, fail, ok } from "./result";
+import { type ControlPlaneResult, type ErrorResult, fail, ok } from "./result";
 
 export async function startRun(
   manifestId: string,
@@ -38,7 +38,12 @@ export async function startRun(
     if (!validation.ok) {
       return fail(
         "run.start",
-        [`stored manifest ${manifestId} ${manifestVersion} failed validation`],
+        [
+          `stored manifest ${manifestId} ${manifestVersion} failed validation`,
+          ...validation.issues.map(
+            (issue) => `  ${issue.path || "/"}: ${issue.code} — ${issue.message}`,
+          ),
+        ],
         {
           code: "INVALID_MANIFEST",
           message: `stored manifest ${manifestId} ${manifestVersion} failed validation`,
@@ -64,10 +69,41 @@ export async function startRun(
     const store = new PostgresRunStore(sql);
     const existing = await store.findByRunId(planned.run_id);
     if (existing !== undefined) {
+      if (existing.run.execution_status === "running") {
+        return fail(
+          "run.start",
+          [`run ${planned.run_id} already has an unfinished attempt and is still running`],
+          {
+            code: "RUN_IN_PROGRESS",
+            message: `run ${planned.run_id} is already running; re-execution and recovery are not performed by run start`,
+            details: { run_id: planned.run_id, attempt_id: existing.attempts[0]?.attempt_id },
+          },
+        );
+      }
       return ok("run.start", describeRun(existing), existing);
     }
 
     const task = manifest.task_set.tasks.find((entry) => entry.task_id === planned.task_id)!;
+    const taskPrompt = task.prompt;
+    const contextPolicy = manifest.common_config.context_policy;
+    if (taskPrompt === undefined || contextPolicy === undefined) {
+      const missing = [
+        ...(taskPrompt === undefined ? [`task ${task.task_id} prompt`] : []),
+        ...(contextPolicy === undefined ? ["common_config.context_policy"] : []),
+      ];
+      return fail(
+        "run.start",
+        [
+          `manifest ${manifestId} ${manifestVersion} lacks execution input: ${missing.join(", ")}`,
+          "  register a new manifest version that freezes task prompts and context_policy before starting a run",
+        ],
+        {
+          code: "MISSING_EXECUTION_INPUT",
+          message: `manifest ${manifestId} ${manifestVersion} must freeze ${missing.join(" and ")} to start a run; register a new manifest version with these fields`,
+        },
+      );
+    }
+
     const candidate = manifest.candidates.find(
       (entry) => entry.candidate_id === planned.candidate_id,
     )!;
@@ -86,6 +122,20 @@ export async function startRun(
     }
 
     const script = loadedScript?.script ?? defaultFakeScript(task, candidate);
+    if (!scriptCoversLoop(script, manifest.common_config.budget.max_model_turns)) {
+      return fail(
+        "run.start",
+        [
+          `fake script has only ${script.steps.length} step(s), fewer than max_model_turns=${manifest.common_config.budget.max_model_turns}, and none is final or a transport error`,
+          "  add enough scripted steps to reach either a terminating response/error or the frozen turn budget",
+        ],
+        {
+          code: "INVALID_SCRIPT",
+          message: `fake script would run out after ${script.steps.length} non-final step(s) before reaching max_model_turns=${manifest.common_config.budget.max_model_turns}`,
+        },
+      );
+    }
+
     const adapter = new FakeCandidateAdapter(
       {
         kind: "fake",
@@ -132,7 +182,7 @@ export async function startRun(
     } catch (error) {
       if ((error as { code?: unknown }).code === "23505") {
         const replayed = await store.findByRunId(planned.run_id);
-        if (replayed !== undefined) {
+        if (replayed !== undefined && replayed.run.execution_status !== "running") {
           return ok("run.start", describeRun(replayed), replayed);
         }
       }
@@ -142,8 +192,8 @@ export async function startRun(
     let reportedVersionFingerprint: string | null = null;
     const outcome = await runCommonAgentLoop({
       model_id: candidate.model.model_id,
-      task_prompt: task.prompt,
-      context_policy: manifest.common_config.context_policy,
+      task_prompt: taskPrompt,
+      context_policy: contextPolicy,
       budget: manifest.common_config.budget,
       adapter,
       on_model_call: async (record) => {
@@ -165,6 +215,7 @@ export async function startRun(
       run_id: planned.run_id,
       attempt_id: attemptId,
       execution_status: outcome.status,
+      validity_status: outcome.stop_reason === "adapter_error" ? "pending_approval" : "valid",
       stop_reason: outcome.stop_reason,
       failure: outcome.failure,
       reported_version_fingerprint: reportedVersionFingerprint,
@@ -192,9 +243,16 @@ export async function showRun(
   });
 }
 
+function scriptCoversLoop(script: FakeScript, maxModelTurns: number): boolean {
+  return (
+    script.steps.length >= maxModelTurns ||
+    script.steps.some((step) => step.type === "transport_error" || step.final !== false)
+  );
+}
+
 async function loadFakeScript(
   scriptPath: string | undefined,
-): Promise<{ ok: true; script: FakeScript } | ReturnType<typeof fail> | null> {
+): Promise<{ ok: true; script: FakeScript } | ErrorResult | null> {
   if (scriptPath === undefined) {
     return null;
   }

@@ -78,6 +78,8 @@ interface RunDetailView {
       readonly deliverable_id: string;
       readonly run_id: string;
       readonly attempt_id: string;
+      readonly model_call_id: string;
+      readonly deliverable_index: number;
       readonly name: string;
       readonly content: string;
       readonly content_sha256: string;
@@ -706,5 +708,122 @@ describe.skipIf(!postgresAvailable)("control plane: single fake model run on Pos
     });
     expect(shown.exitCode).toBe(1);
     expect(shown.json).toMatchObject({ ok: false, error: { code: "NOT_FOUND" } });
+  });
+
+  test("records preset deliverables from multiple turns on one attempt with attempt-wide indices and call lineage", async () => {
+    const version = "15.0.0";
+    await registerVersion(version, () => {});
+    const plan = await previewPlan(version);
+    const planned = plan.runs.find((run) => run.candidate_id === "fake-candidate-alpha")!;
+    const scriptPath = writeTempFile(
+      JSON.stringify({
+        schema_version: 1,
+        steps: [
+          {
+            type: "response",
+            content: "turn-one draft",
+            usage: { input_tokens: 30, output_tokens: 12 },
+            deliverables: [
+              { name: "draft.md", media_type: "text/markdown", content: "draft body" },
+            ],
+            final: false,
+          },
+          {
+            type: "response",
+            content: "turn-two final",
+            usage: { input_tokens: 45, output_tokens: 15 },
+            deliverables: [
+              { name: "final.md", media_type: "text/markdown", content: "final body" },
+            ],
+            final: true,
+          },
+        ],
+      }),
+      "two-deliverables.json",
+    );
+
+    const started = await startRun(planned.run_id, scriptPath, version);
+    expect(started.exitCode).toBe(0);
+    const detail = detailOf(started);
+    expect(detail.run.execution_status).toBe("succeeded");
+    expect(detail.attempts).toHaveLength(1);
+    const attempt = detail.attempts[0]!;
+    expect(attempt.model_calls).toHaveLength(2);
+    expect(attempt.deliverables).toHaveLength(2);
+    expect(attempt.deliverables.map((item) => item.deliverable_index)).toEqual([0, 1]);
+    expect(attempt.deliverables[0]!.model_call_id).toBe(attempt.model_calls[0]!.model_call_id);
+    expect(attempt.deliverables[1]!.model_call_id).toBe(attempt.model_calls[1]!.model_call_id);
+    expect(attempt.deliverables.map((item) => item.content)).toEqual(["draft body", "final body"]);
+
+    const ajv = new Ajv2020({ strict: true });
+    const validate = ajv.compile(runDetailSchema);
+    const fresh: unknown = JSON.parse(started.stdout);
+    expect(validate((fresh as { data: unknown }).data) ? [] : validate.errors).toEqual([]);
+  });
+
+  test("rejects a fake script that cannot terminate within the frozen turn budget before persisting a run", async () => {
+    const version = "16.0.0";
+    await registerVersion(version, (copy) => {
+      section(section(copy, "common_config"), "budget").max_model_turns = 3;
+    });
+    const plan = await previewPlan(version);
+    const planned = plan.runs.find((run) => run.candidate_id === "fake-candidate-alpha")!;
+    const scriptPath = writeTempFile(
+      JSON.stringify({
+        schema_version: 1,
+        steps: [
+          {
+            type: "response",
+            content: "keep going 1",
+            usage: { input_tokens: 10, output_tokens: 5 },
+            final: false,
+          },
+          {
+            type: "response",
+            content: "keep going 2",
+            usage: { input_tokens: 10, output_tokens: 5 },
+            final: false,
+          },
+        ],
+      }),
+      "non-terminating.json",
+    );
+
+    const started = await startRun(planned.run_id, scriptPath, version);
+    const shown = await runCli(["run", "show", planned.run_id, "--format", "json"]);
+
+    expect(started.exitCode).toBe(1);
+    expect(started.json).toMatchObject({
+      ok: false,
+      command: "run.start",
+      error: { code: "INVALID_SCRIPT" },
+    });
+    expect(shown.exitCode).toBe(1);
+    expect(shown.json).toMatchObject({ ok: false, error: { code: "NOT_FOUND" } });
+  });
+
+  test("legacy v1 manifests missing prompt or context_policy still preview but refuse run start with a clear error", async () => {
+    await registerVersion("14.0.0", (copy) => {
+      delete tasks(copy)[0]!.prompt;
+    });
+    await registerVersion("14.1.0", (copy) => {
+      delete section(copy, "common_config").context_policy;
+    });
+
+    for (const version of ["14.0.0", "14.1.0"]) {
+      const plan = await previewPlan(version);
+      const planned = plan.runs[0]!;
+      const started = await startRun(planned.run_id, undefined, version);
+      const shown = await runCli(["run", "show", planned.run_id, "--format", "json"]);
+
+      expect(started.exitCode).toBe(1);
+      expect(started.json).toMatchObject({
+        ok: false,
+        command: "run.start",
+        error: { code: "MISSING_EXECUTION_INPUT" },
+      });
+      expect(shown.exitCode).toBe(1);
+      expect(shown.json).toMatchObject({ ok: false, error: { code: "NOT_FOUND" } });
+    }
   });
 });

@@ -1,12 +1,49 @@
 import { createHash } from "node:crypto";
 import type { JSONValue, Sql, TransactionSql } from "postgres";
-import type { LoopFailure, LoopModelCallRecord } from "../../task-execution/agent-loop";
-import type { ModelMessage } from "../../task-execution/model-adapter";
 
 export const INFORMAL_RUN_NOTICE =
   "Informal synthetic development run output; not a formal evaluation result.";
 export const INFORMAL_DELIVERABLE_NOTICE =
   "Informal fake deliverable; not for evaluation release or model ranking.";
+
+export type ExecutionStatus = "running" | "succeeded" | "failed";
+export type ValidityStatus = "valid" | "pending_approval" | "invalid";
+export type ScoringStatus = "pending" | "scored";
+export type CostStatus = "pending_aggregation" | "measured" | "estimated" | "missing";
+
+export interface FailureView {
+  readonly kind: string;
+  readonly message: string;
+  readonly failure_class?: string;
+  readonly provider_request_id?: string | null;
+  readonly budget?: string;
+}
+
+export interface MessageView {
+  readonly role: "system" | "user" | "assistant";
+  readonly content: string;
+}
+
+export interface ModelCallRecordInput {
+  readonly turn_number: number;
+  readonly request_messages: readonly MessageView[];
+  readonly response: {
+    readonly content: string;
+    readonly version_fingerprint: string;
+    readonly provider_request_id: string;
+    readonly usage: { readonly input_tokens: number; readonly output_tokens: number };
+    readonly deliverables: readonly {
+      readonly name: string;
+      readonly media_type: string;
+      readonly content: string;
+    }[];
+  } | null;
+  readonly error: {
+    readonly failure_class: string;
+    readonly message: string;
+    readonly provider_request_id: string | null;
+  } | null;
+}
 
 export interface RunRecordView {
   readonly schema_version: 1;
@@ -35,12 +72,12 @@ export interface RunRecordView {
   };
   readonly formality: "formal" | "informal";
   readonly notice: string;
-  readonly execution_status: string;
-  readonly validity_status: string;
-  readonly scoring_status: string;
-  readonly cost_status: string;
+  readonly execution_status: ExecutionStatus;
+  readonly validity_status: ValidityStatus;
+  readonly scoring_status: ScoringStatus;
+  readonly cost_status: CostStatus;
   readonly stop_reason: string | null;
-  readonly failure: LoopFailure | null;
+  readonly failure: FailureView | null;
   readonly started_at: string;
   readonly finished_at: string | null;
 }
@@ -53,8 +90,8 @@ export interface ModelCallView {
   readonly model_id: string;
   readonly version_fingerprint: string | null;
   readonly provider_request_id: string | null;
-  readonly status: string;
-  readonly request_messages: readonly ModelMessage[];
+  readonly status: "succeeded" | "transport_error";
+  readonly request_messages: readonly MessageView[];
   readonly response_content: string | null;
   readonly usage: { readonly input_tokens: number; readonly output_tokens: number } | null;
   readonly error: {
@@ -69,6 +106,7 @@ export interface DeliverableView {
   readonly deliverable_id: string;
   readonly run_id: string;
   readonly attempt_id: string;
+  readonly model_call_id: string;
   readonly deliverable_index: number;
   readonly name: string;
   readonly media_type: string;
@@ -83,9 +121,9 @@ export interface AttemptView {
   readonly attempt_id: string;
   readonly run_id: string;
   readonly attempt_number: number;
-  readonly execution_status: string;
+  readonly execution_status: ExecutionStatus;
   readonly stop_reason: string | null;
-  readonly failure: LoopFailure | null;
+  readonly failure: FailureView | null;
   readonly adapter: {
     readonly kind: string;
     readonly adapter_version: string;
@@ -164,12 +202,12 @@ interface RunRow {
   readonly price_snapshot_version: string;
   readonly price_snapshot_hash: string;
   readonly formality: "formal" | "informal";
-  readonly execution_status: string;
-  readonly validity_status: string;
-  readonly scoring_status: string;
-  readonly cost_status: string;
+  readonly execution_status: ExecutionStatus;
+  readonly validity_status: ValidityStatus;
+  readonly scoring_status: ScoringStatus;
+  readonly cost_status: CostStatus;
   readonly stop_reason: string | null;
-  readonly failure: LoopFailure | null;
+  readonly failure: FailureView | null;
   readonly started_at: Date | string;
   readonly finished_at: Date | string | null;
 }
@@ -178,9 +216,9 @@ interface AttemptRow {
   readonly attempt_id: string;
   readonly run_id: string;
   readonly attempt_number: number;
-  readonly execution_status: string;
+  readonly execution_status: ExecutionStatus;
   readonly stop_reason: string | null;
-  readonly failure: LoopFailure | null;
+  readonly failure: FailureView | null;
   readonly adapter_kind: string;
   readonly adapter_version: string;
   readonly expected_version_fingerprint: string;
@@ -197,8 +235,8 @@ interface ModelCallRow {
   readonly model_id: string;
   readonly version_fingerprint: string | null;
   readonly provider_request_id: string | null;
-  readonly status: string;
-  readonly request_messages: ModelMessage[];
+  readonly status: "succeeded" | "transport_error";
+  readonly request_messages: MessageView[];
   readonly response_content: string | null;
   readonly usage: { input_tokens: number; output_tokens: number } | null;
   readonly error: ModelCallView["error"];
@@ -209,6 +247,7 @@ interface DeliverableRow {
   readonly deliverable_id: string;
   readonly run_id: string;
   readonly attempt_id: string;
+  readonly model_call_id: string;
   readonly deliverable_index: number;
   readonly name: string;
   readonly media_type: string;
@@ -324,6 +363,7 @@ export class PostgresRunStore {
             deliverable_id: item.deliverable_id,
             run_id: item.run_id,
             attempt_id: item.attempt_id,
+            model_call_id: item.model_call_id,
             deliverable_index: item.deliverable_index,
             name: item.name,
             media_type: item.media_type,
@@ -404,19 +444,11 @@ export class PostgresRunStore {
       readonly model_id: string;
       readonly model_call_id: string;
       readonly occurred_at: string;
-    } & LoopModelCallRecord,
-  ): Promise<readonly string[]> {
+    } & ModelCallRecordInput,
+  ): Promise<void> {
     const response = input.response;
-    const deliverables = (response?.deliverables ?? []).map((item, index) => ({
-      deliverable_id: derivedId("del", `${input.model_call_id}:${index}`),
-      deliverable_index: index,
-      name: item.name,
-      media_type: item.media_type,
-      content: item.content,
-      content_sha256: `sha256:${createHash("sha256").update(item.content, "utf8").digest("hex")}`,
-    }));
-
     await this.#sql.begin(async (tx) => {
+      await tx`SELECT run_id FROM task_runs WHERE run_id = ${input.run_id} FOR UPDATE`;
       await tx`
         INSERT INTO model_calls (
           model_call_id, run_id, attempt_id, turn_number, model_id, version_fingerprint,
@@ -432,13 +464,26 @@ export class PostgresRunStore {
           ${input.error === null ? null : tx.json(input.error as unknown as JSONValue)},
           ${input.occurred_at}
         )`;
+
+      const [indexRow] = await tx<{ next_index: number }[]>`
+        SELECT COALESCE(MAX(deliverable_index) + 1, 0)::int AS next_index
+        FROM attempt_deliverables WHERE attempt_id = ${input.attempt_id}`;
+      const baseIndex = indexRow?.next_index ?? 0;
+      const deliverables = (response?.deliverables ?? []).map((item, index) => ({
+        deliverable_id: derivedId("del", `${input.model_call_id}:${index}`),
+        deliverable_index: baseIndex + index,
+        name: item.name,
+        media_type: item.media_type,
+        content: item.content,
+        content_sha256: `sha256:${createHash("sha256").update(item.content, "utf8").digest("hex")}`,
+      }));
       for (const deliverable of deliverables) {
         await tx`
           INSERT INTO attempt_deliverables (
-            deliverable_id, run_id, attempt_id, deliverable_index, name, media_type,
+            deliverable_id, run_id, attempt_id, model_call_id, deliverable_index, name, media_type,
             content, content_sha256, formality, notice, created_at
           ) VALUES (
-            ${deliverable.deliverable_id}, ${input.run_id}, ${input.attempt_id}, ${deliverable.deliverable_index},
+            ${deliverable.deliverable_id}, ${input.run_id}, ${input.attempt_id}, ${input.model_call_id}, ${deliverable.deliverable_index},
             ${deliverable.name}, ${deliverable.media_type}, ${deliverable.content}, ${deliverable.content_sha256},
             'informal', ${INFORMAL_DELIVERABLE_NOTICE}, ${input.occurred_at}
           )`;
@@ -465,21 +510,22 @@ export class PostgresRunStore {
           data: {
             deliverable_id: deliverable.deliverable_id,
             attempt_id: input.attempt_id,
+            model_call_id: input.model_call_id,
             name: deliverable.name,
             content_sha256: deliverable.content_sha256,
           },
         });
       }
     });
-    return deliverables.map((item) => item.deliverable_id);
   }
 
   async finishExecution(input: {
     readonly run_id: string;
     readonly attempt_id: string;
     readonly execution_status: "succeeded" | "failed";
+    readonly validity_status: ValidityStatus;
     readonly stop_reason: string;
-    readonly failure: LoopFailure | null;
+    readonly failure: FailureView | null;
     readonly reported_version_fingerprint: string | null;
     readonly finished_at: string;
   }): Promise<void> {
@@ -495,7 +541,7 @@ export class PostgresRunStore {
       await tx`
         UPDATE task_runs
         SET execution_status = ${input.execution_status},
-            validity_status = 'valid',
+            validity_status = ${input.validity_status},
             scoring_status = 'pending',
             cost_status = 'pending_aggregation',
             stop_reason = ${input.stop_reason},
@@ -521,7 +567,7 @@ export class PostgresRunStore {
         data: {
           run_id: input.run_id,
           execution_status: input.execution_status,
-          validity_status: "valid",
+          validity_status: input.validity_status,
           scoring_status: "pending",
           cost_status: "pending_aggregation",
           stop_reason: input.stop_reason,

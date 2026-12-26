@@ -292,7 +292,7 @@ describe("control plane: manifest validate", () => {
     expectRejection(result, "INVALID_REFERENCE", "/candidates/1");
   });
 
-  test("requires a frozen task prompt and common context policy", async () => {
+  test("keeps prompt and context policy additive in v1 so pre-execution v1 manifests stay valid", async () => {
     const missingPrompt = await validateFixture((copy) => {
       delete tasks(copy)[0]!.prompt;
     });
@@ -300,8 +300,8 @@ describe("control plane: manifest validate", () => {
       delete section(copy, "common_config").context_policy;
     });
 
-    expectRejection(missingPrompt.result, "SCHEMA_INVALID", "/task_set/tasks/0");
-    expectRejection(missingContextPolicy.result, "SCHEMA_INVALID", "/common_config");
+    expect(missingPrompt.result.exitCode).toBe(0);
+    expect(missingContextPolicy.result.exitCode).toBe(0);
   });
 
   test("rejects candidate-specific budget or prompt overrides inside adapter config", async () => {

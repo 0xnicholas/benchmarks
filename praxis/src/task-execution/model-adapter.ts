@@ -1,5 +1,3 @@
-import type { RetryableFailure } from "../evaluation-definition/manifest/types";
-
 export interface ModelMessage {
   readonly role: "system" | "user" | "assistant";
   readonly content: string;
@@ -30,7 +28,11 @@ export interface ModelResponse {
   readonly deliverables: readonly PresetDeliverable[];
 }
 
-export type TransportFailureClass = RetryableFailure;
+export type TransportFailureClass =
+  | "rate_limit"
+  | "server_error"
+  | "network_interruption"
+  | "model_timeout";
 
 export class ModelTransportError extends Error {
   readonly failure_class: TransportFailureClass;

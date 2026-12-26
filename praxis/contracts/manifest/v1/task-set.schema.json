@@ -23,7 +23,7 @@
     "task": {
       "type": "object",
       "additionalProperties": false,
-      "required": ["task_id", "public_code", "title", "prompt", "task_family", "world_ids", "scorer_ids"],
+      "required": ["task_id", "public_code", "title", "task_family", "world_ids", "scorer_ids"],
       "properties": {
         "task_id": { "$ref": "common.schema.json#/$defs/identifier" },
         "public_code": {

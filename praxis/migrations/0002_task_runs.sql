@@ -70,6 +70,7 @@ CREATE TABLE attempt_deliverables (
     deliverable_id    text        PRIMARY KEY,
     run_id            text        NOT NULL,
     attempt_id        text        NOT NULL,
+    model_call_id     text        NOT NULL REFERENCES model_calls (model_call_id),
     deliverable_index integer     NOT NULL CHECK (deliverable_index >= 0),
     name              text        NOT NULL,
     media_type        text        NOT NULL,

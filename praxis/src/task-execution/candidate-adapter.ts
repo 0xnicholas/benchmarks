@@ -1,11 +1,5 @@
 import { FakeModelAdapter } from "./fake-model-adapter";
-import type {
-  FakeScript,
-  ModelAdapter,
-  ModelMessage,
-  ModelRequest,
-  ModelResponse,
-} from "./model-adapter";
+import type { FakeScript, ModelAdapter, ModelRequest, ModelResponse } from "./model-adapter";
 
 export interface CandidateAdapterConfig {
   readonly kind: "fake";
@@ -28,7 +22,6 @@ const ALLOWED_CONFIG_KEYS = new Set([
 export class FakeCandidateAdapter implements ModelAdapter {
   readonly #config: CandidateAdapterConfig;
   readonly #model: FakeModelAdapter;
-  readonly observedMessages: (readonly ModelMessage[])[] = [];
 
   constructor(config: CandidateAdapterConfig, script: FakeScript) {
     for (const key of Object.keys(config)) {
@@ -50,18 +43,6 @@ export class FakeCandidateAdapter implements ModelAdapter {
       model_id: this.#config.model_id,
       messages: request.messages.map((message) => ({ ...message })),
     };
-    this.observedMessages.push(wireRequest.messages);
-    const response = await this.#model.complete(wireRequest);
-    return {
-      content: response.content,
-      final: response.final,
-      version_fingerprint: response.version_fingerprint,
-      provider_request_id: response.provider_request_id,
-      usage: {
-        input_tokens: response.usage.input_tokens,
-        output_tokens: response.usage.output_tokens,
-      },
-      deliverables: response.deliverables.map((item) => ({ ...item })),
-    };
+    return this.#model.complete(wireRequest);
   }
 }

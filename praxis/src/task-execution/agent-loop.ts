@@ -12,7 +12,7 @@ import {
 } from "./model-adapter";
 
 export interface LoopFailure {
-  readonly kind: "transport_error" | "budget_exhausted" | "context_overflow" | "agent_error";
+  readonly kind: "transport_error" | "budget_exhausted" | "context_overflow" | "adapter_error";
   readonly message: string;
   readonly failure_class?: TransportFailureClass;
   readonly provider_request_id?: string | null;
@@ -26,7 +26,7 @@ export interface AgentLoopOutcome {
     | "transport_error"
     | "budget_exhausted"
     | "context_overflow"
-    | "agent_error";
+    | "adapter_error";
   readonly failure: LoopFailure | null;
 }
 
@@ -103,9 +103,9 @@ export async function runCommonAgentLoop(input: AgentLoopInput): Promise<AgentLo
       }
       return {
         status: "failed",
-        stop_reason: "agent_error",
+        stop_reason: "adapter_error",
         failure: {
-          kind: "agent_error",
+          kind: "adapter_error",
           message: error instanceof Error ? error.message : String(error),
         },
       };
