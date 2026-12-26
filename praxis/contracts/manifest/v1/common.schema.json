@@ -1,0 +1,43 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/0xnicholas/benchmarks/praxis/contracts/manifest/v1/common.schema.json",
+  "title": "Praxis manifest common definitions",
+  "description": "Shared definitions for every EvaluationManifest v1 component. Each component document carries its own schema_version, stable identifier, disclosure level and content hash.",
+  "$defs": {
+    "schemaVersion": {
+      "type": "integer",
+      "const": 1,
+      "description": "Major version of the JSON Schema contract this document conforms to. A breaking contract change introduces a new version; the control plane rejects documents whose version it does not know."
+    },
+    "identifier": {
+      "type": "string",
+      "pattern": "^[a-z0-9]+(-[a-z0-9]+)*$",
+      "maxLength": 128,
+      "description": "Stable internal identifier in lower-case kebab-case. Internal identifiers are never disclosed; public material uses public codes instead."
+    },
+    "modelId": {
+      "type": "string",
+      "pattern": "^[a-z0-9]+([._-][a-z0-9]+)*$",
+      "maxLength": 128,
+      "description": "Provider model identifier as written by the provider (for example gpt-6.3-astra)."
+    },
+    "version": {
+      "type": "string",
+      "pattern": "^[0-9]+\\.[0-9]+\\.[0-9]+$",
+      "description": "Semantic version of the component content. Any change that affects evaluation meaning, scoring, cost or comparability must form a new version."
+    },
+    "contentHash": {
+      "type": "string",
+      "pattern": "^sha256:[0-9a-f]{64}$",
+      "description": "SHA-256 over the canonical JSON form of this document with its own content_hash field removed. Canonical form: object keys sorted by UTF-16 code unit, arrays in order, UTF-8 text, JavaScript shortest round-trip number formatting."
+    },
+    "disclosureLevel": {
+      "enum": ["public", "controlled", "internal"],
+      "description": "Widest audience this material may be released to. Later values are strictly more restrictive: a container (task set, manifest) must be at least as restrictive as every component it holds."
+    },
+    "formality": {
+      "enum": ["formal", "informal"],
+      "description": "Formal material may feed official evaluation releases. Informal marks synthetic fixtures, fake candidates and development outputs so they can never be mistaken for formal evidence; a formal manifest may only hold formal components."
+    }
+  }
+}

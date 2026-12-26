@@ -1,0 +1,53 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/0xnicholas/benchmarks/praxis/contracts/manifest/v1/task-set.schema.json",
+  "title": "Praxis TaskSet v1",
+  "description": "A frozen task set version: the list of tasks with their public codes, world bindings and scorer references. Task content itself lives in the bound world snapshots.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["schema_version", "task_set_id", "version", "formality", "disclosure_level", "content_hash", "tasks"],
+  "properties": {
+    "schema_version": { "$ref": "common.schema.json#/$defs/schemaVersion" },
+    "task_set_id": { "$ref": "common.schema.json#/$defs/identifier" },
+    "version": { "$ref": "common.schema.json#/$defs/version" },
+    "formality": { "$ref": "common.schema.json#/$defs/formality" },
+    "disclosure_level": { "$ref": "common.schema.json#/$defs/disclosureLevel" },
+    "content_hash": { "$ref": "common.schema.json#/$defs/contentHash" },
+    "tasks": {
+      "type": "array",
+      "minItems": 1,
+      "items": { "$ref": "#/$defs/task" }
+    }
+  },
+  "$defs": {
+    "task": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["task_id", "public_code", "title", "task_family", "world_ids", "scorer_ids"],
+      "properties": {
+        "task_id": { "$ref": "common.schema.json#/$defs/identifier" },
+        "public_code": {
+          "type": "string",
+          "pattern": "^[A-Z0-9]+(-[A-Z0-9]+)*$",
+          "maxLength": 128,
+          "description": "Public task code used to reference the task in disclosed material. It is distinct from the internal task_id and from any canary identifier."
+        },
+        "title": { "type": "string", "minLength": 1, "maxLength": 512 },
+        "task_family": { "$ref": "common.schema.json#/$defs/identifier" },
+        "world_ids": {
+          "type": "array",
+          "minItems": 1,
+          "uniqueItems": true,
+          "items": { "$ref": "common.schema.json#/$defs/identifier" },
+          "description": "World snapshots this task is evaluated in. Each (task, world) pair is one scheduling stratum."
+        },
+        "scorer_ids": {
+          "type": "array",
+          "minItems": 1,
+          "uniqueItems": true,
+          "items": { "$ref": "common.schema.json#/$defs/identifier" }
+        }
+      }
+    }
+  }
+}

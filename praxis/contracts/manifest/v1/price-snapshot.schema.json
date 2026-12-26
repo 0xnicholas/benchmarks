@@ -1,0 +1,49 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/0xnicholas/benchmarks/praxis/contracts/manifest/v1/price-snapshot.schema.json",
+  "title": "Praxis PriceSnapshot v1",
+  "description": "The immutable price set used to compute standardized cost for every candidate of one evaluation. Prices are public on-demand list prices in one currency; discounts, committed spend and credits never enter this document.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schema_version",
+    "price_snapshot_id",
+    "version",
+    "disclosure_level",
+    "content_hash",
+    "currency",
+    "effective_date",
+    "source",
+    "entries"
+  ],
+  "properties": {
+    "schema_version": { "$ref": "common.schema.json#/$defs/schemaVersion" },
+    "price_snapshot_id": { "$ref": "common.schema.json#/$defs/identifier" },
+    "version": { "$ref": "common.schema.json#/$defs/version" },
+    "disclosure_level": { "$ref": "common.schema.json#/$defs/disclosureLevel" },
+    "content_hash": { "$ref": "common.schema.json#/$defs/contentHash" },
+    "currency": { "type": "string", "pattern": "^[A-Z]{3}$" },
+    "effective_date": { "type": "string", "format": "date" },
+    "source": { "type": "string", "minLength": 1, "maxLength": 1024 },
+    "entries": {
+      "type": "array",
+      "minItems": 1,
+      "items": { "$ref": "#/$defs/entry" }
+    }
+  },
+  "$defs": {
+    "entry": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["candidate_id", "model_id", "region", "billing_unit", "input_price", "output_price"],
+      "properties": {
+        "candidate_id": { "$ref": "common.schema.json#/$defs/identifier" },
+        "model_id": { "$ref": "common.schema.json#/$defs/modelId" },
+        "region": { "type": "string", "minLength": 1, "maxLength": 64 },
+        "billing_unit": { "enum": ["per_million_tokens"] },
+        "input_price": { "type": "number", "minimum": 0 },
+        "output_price": { "type": "number", "minimum": 0 }
+      }
+    }
+  }
+}

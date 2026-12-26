@@ -1,0 +1,28 @@
+{
+  "name": "benchmarks-praxis",
+  "version": "0.1.0",
+  "description": "Praxis evaluation control plane: frozen evaluation manifests, recoverable task runs and immutable run evidence",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "cli": "bun src/cli.ts",
+    "db:migrate": "bun src/cli.ts db migrate",
+    "typecheck": "tsc --noEmit",
+    "lint": "oxlint",
+    "format": "oxfmt src --write",
+    "format:check": "oxfmt src --check",
+    "test": "bun test",
+    "check": "bun run format:check && bun run lint && bun run typecheck && bun run test"
+  },
+  "dependencies": {
+    "ajv": "^8.17.1",
+    "ajv-formats": "^3.0.1",
+    "postgres": "^3.4.7"
+  },
+  "devDependencies": {
+    "@types/bun": "latest",
+    "oxfmt": "latest",
+    "oxlint": "latest",
+    "typescript": "latest"
+  }
+}

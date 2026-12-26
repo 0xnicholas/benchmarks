@@ -1,0 +1,193 @@
+{
+  "schema_version": 1,
+  "manifest_id": "dev-synthetic-evaluation",
+  "manifest_version": "1.0.0",
+  "formality": "informal",
+  "disclosure_level": "public",
+  "content_hash": "sha256:0bb6d349ad593b03daa17e47625da8b7fc73a993967059c6054e3d79253d1ae7",
+  "task_set": {
+    "schema_version": 1,
+    "task_set_id": "dev-synthetic-task-set",
+    "version": "1.0.0",
+    "formality": "informal",
+    "disclosure_level": "public",
+    "content_hash": "sha256:71262ec01685d16faed0659fcd441d4f9f51e804eed7639a7420364149d5a815",
+    "tasks": [
+      {
+        "task_id": "dev-synthetic-task-001",
+        "public_code": "DEV-SYNTH-001",
+        "title": "Draft the weekly client status note",
+        "task_family": "client-status-note",
+        "world_ids": [
+          "dev-synthetic-world-alpha"
+        ],
+        "scorer_ids": [
+          "dev-synthetic-scorer"
+        ]
+      },
+      {
+        "task_id": "dev-synthetic-task-002",
+        "public_code": "DEV-SYNTH-002",
+        "title": "Reconcile the monthly expense sheet against receipts",
+        "task_family": "expense-reconciliation",
+        "world_ids": [
+          "dev-synthetic-world-beta"
+        ],
+        "scorer_ids": [
+          "dev-synthetic-scorer"
+        ]
+      }
+    ]
+  },
+  "worlds": [
+    {
+      "schema_version": 1,
+      "world_id": "dev-synthetic-world-alpha",
+      "version": "1.0.0",
+      "disclosure_level": "public",
+      "content_hash": "sha256:e068cda2c5358e461ab1d9d983944b4988aae248faa2f043dfc4518b29599e6b",
+      "snapshot_hash": "sha256:258d6602abeddcda4e5d7292402fe135816f3cad7998152b7beeb36b843bba7a",
+      "description": "Synthetic paper merchant with an inbox and two documents (see worlds/dev-synthetic-world-alpha.snapshot.json)."
+    },
+    {
+      "schema_version": 1,
+      "world_id": "dev-synthetic-world-beta",
+      "version": "1.0.0",
+      "disclosure_level": "public",
+      "content_hash": "sha256:b8958e24bdc7b85fd16b86d95d1830632d1b2ed904de56ddda702399a80fe372",
+      "snapshot_hash": "sha256:b18874a4e43e1e187e835faf3a962546c86e3233708aee20fb638be898418d13",
+      "description": "Synthetic supplies wholesaler with an inbox, an expense sheet and a receipt archive (see worlds/dev-synthetic-world-beta.snapshot.json)."
+    }
+  ],
+  "common_config": {
+    "schema_version": 1,
+    "common_config_id": "dev-synthetic-common-config",
+    "version": "1.0.0",
+    "disclosure_level": "public",
+    "content_hash": "sha256:460ce13d5ee961819a71356bbc4933a012daaf3337e91c915cb13e3c61ba27c9",
+    "budget": {
+      "max_model_turns": 6,
+      "max_tool_calls": 20,
+      "max_billed_tokens": 100000,
+      "max_wall_clock_seconds": 300,
+      "max_standardized_cost_usd": 5
+    },
+    "timeouts": {
+      "model_call_seconds": 60,
+      "tool_call_seconds": 60
+    },
+    "retry_policy": {
+      "max_attempts": 2,
+      "retryable_failures": [
+        "rate_limit",
+        "server_error",
+        "network_interruption",
+        "model_timeout"
+      ],
+      "backoff": {
+        "base_seconds": 1,
+        "multiplier": 2,
+        "max_seconds": 8,
+        "jitter": "full_jitter"
+      }
+    },
+    "concurrency": {
+      "global": 2,
+      "per_candidate": 1
+    }
+  },
+  "candidates": [
+    {
+      "schema_version": 1,
+      "candidate_id": "fake-candidate-alpha",
+      "version": "1.0.0",
+      "formality": "informal",
+      "disclosure_level": "public",
+      "content_hash": "sha256:97600075ac22800c3a32237604337527c69e4bcc12c4137c7b68923f62ce2950",
+      "model": {
+        "provider": "fake",
+        "model_id": "fake-model-alpha"
+      },
+      "adapter": {
+        "kind": "fake",
+        "adapter_version": "1.0.0",
+        "version_fingerprint": "dev-synthetic-fake-script-alpha@1"
+      }
+    },
+    {
+      "schema_version": 1,
+      "candidate_id": "fake-candidate-beta",
+      "version": "1.0.0",
+      "formality": "informal",
+      "disclosure_level": "public",
+      "content_hash": "sha256:69b4210fd5469f820840d359c8555bdaa560a6e2d240727b2a3572cf67b5170a",
+      "model": {
+        "provider": "fake",
+        "model_id": "fake-model-beta"
+      },
+      "adapter": {
+        "kind": "fake",
+        "adapter_version": "1.0.0",
+        "version_fingerprint": "dev-synthetic-fake-script-beta@1"
+      }
+    }
+  ],
+  "scorers": [
+    {
+      "schema_version": 1,
+      "scorer_id": "dev-synthetic-scorer",
+      "version": "1.0.0",
+      "kind": "deterministic",
+      "disclosure_level": "public",
+      "content_hash": "sha256:14c2b05433cc425289c86beb9499ccf0b7f19a5a15a3279a7792a35f76cc4fa2"
+    }
+  ],
+  "statistical_plan": {
+    "schema_version": 1,
+    "statistical_plan_id": "dev-synthetic-statistical-plan",
+    "version": "1.0.0",
+    "method_id": "dev-synthetic-descriptive-summary",
+    "method_version": "0.1.0",
+    "disclosure_level": "public",
+    "content_hash": "sha256:0f37c2efbb19f87d389166a6377e0593c6c9c321e1f98a99a1a1f3393085bd5c"
+  },
+  "price_snapshot": {
+    "schema_version": 1,
+    "price_snapshot_id": "dev-synthetic-price-snapshot",
+    "version": "1.0.0",
+    "disclosure_level": "public",
+    "content_hash": "sha256:d996aeabdf48ef9d51f857dfa792b50265c0773b605041f027952b5777120cdd",
+    "currency": "USD",
+    "effective_date": "2026-12-26",
+    "source": "Synthetic fixture prices for fake adapters; not real provider pricing.",
+    "entries": [
+      {
+        "candidate_id": "fake-candidate-alpha",
+        "model_id": "fake-model-alpha",
+        "region": "synthetic",
+        "billing_unit": "per_million_tokens",
+        "input_price": 1,
+        "output_price": 2
+      },
+      {
+        "candidate_id": "fake-candidate-beta",
+        "model_id": "fake-model-beta",
+        "region": "synthetic",
+        "billing_unit": "per_million_tokens",
+        "input_price": 1.5,
+        "output_price": 3
+      }
+    ]
+  },
+  "evidence_schema": {
+    "schema_version": 1,
+    "evidence_schema_id": "praxis-run-evidence",
+    "version": "1.0.0",
+    "disclosure_level": "public",
+    "content_hash": "sha256:1d8cef0d967aa30e7839a9aefa3a872c3bdc9412b550e2b6c5f817c16ac6547b"
+  },
+  "plan": {
+    "repetitions": 2,
+    "random_seed": "dev-synthetic-seed-0001"
+  }
+}

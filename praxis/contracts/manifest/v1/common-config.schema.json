@@ -1,0 +1,90 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/0xnicholas/benchmarks/praxis/contracts/manifest/v1/common-config.schema.json",
+  "title": "Praxis CommonTaskConfig v1",
+  "description": "The common task configuration shared by every candidate in an evaluation: per-attempt budgets, hard call timeouts, the retry policy and concurrency limits. Only model adapters differ between candidates; this document never carries candidate-specific tuning.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schema_version",
+    "common_config_id",
+    "version",
+    "disclosure_level",
+    "content_hash",
+    "budget",
+    "timeouts",
+    "retry_policy",
+    "concurrency"
+  ],
+  "properties": {
+    "schema_version": { "$ref": "common.schema.json#/$defs/schemaVersion" },
+    "common_config_id": { "$ref": "common.schema.json#/$defs/identifier" },
+    "version": { "$ref": "common.schema.json#/$defs/version" },
+    "disclosure_level": { "$ref": "common.schema.json#/$defs/disclosureLevel" },
+    "content_hash": { "$ref": "common.schema.json#/$defs/contentHash" },
+    "budget": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "max_model_turns",
+        "max_tool_calls",
+        "max_billed_tokens",
+        "max_wall_clock_seconds",
+        "max_standardized_cost_usd"
+      ],
+      "properties": {
+        "max_model_turns": { "type": "integer", "minimum": 1, "maximum": 60 },
+        "max_tool_calls": { "type": "integer", "minimum": 1, "maximum": 200 },
+        "max_billed_tokens": { "type": "integer", "minimum": 1, "maximum": 3000000 },
+        "max_wall_clock_seconds": { "type": "integer", "minimum": 1, "maximum": 3600 },
+        "max_standardized_cost_usd": { "type": "number", "exclusiveMinimum": 0, "maximum": 250 }
+      },
+      "description": "Shared hard budget per execution attempt. Upper bounds are the formal configuration; test manifests may freeze lower values."
+    },
+    "timeouts": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["model_call_seconds", "tool_call_seconds"],
+      "properties": {
+        "model_call_seconds": { "type": "integer", "minimum": 1, "maximum": 600 },
+        "tool_call_seconds": { "type": "integer", "minimum": 1, "maximum": 600 }
+      },
+      "description": "Hard timeout for a single model or tool call."
+    },
+    "retry_policy": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["max_attempts", "retryable_failures", "backoff"],
+      "properties": {
+        "max_attempts": { "type": "integer", "minimum": 1, "maximum": 2 },
+        "retryable_failures": {
+          "type": "array",
+          "minItems": 1,
+          "uniqueItems": true,
+          "items": { "enum": ["rate_limit", "server_error", "network_interruption", "model_timeout"] }
+        },
+        "backoff": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["base_seconds", "multiplier", "max_seconds", "jitter"],
+          "properties": {
+            "base_seconds": { "type": "number", "exclusiveMinimum": 0 },
+            "multiplier": { "type": "number", "minimum": 1 },
+            "max_seconds": { "type": "number", "exclusiveMinimum": 0 },
+            "jitter": { "enum": ["full_jitter", "equal_jitter"] }
+          }
+        }
+      },
+      "description": "A run holds at most two attempts. Only the listed failure classes may trigger a policy-internal retry; everything else is a valid failure."
+    },
+    "concurrency": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["global", "per_candidate"],
+      "properties": {
+        "global": { "type": "integer", "minimum": 1, "maximum": 12 },
+        "per_candidate": { "type": "integer", "minimum": 1, "maximum": 4 }
+      }
+    }
+  }
+}

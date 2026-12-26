@@ -1,0 +1,26 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/0xnicholas/benchmarks/praxis/contracts/manifest/v1/statistical-plan.schema.json",
+  "title": "Praxis StatisticalPlan v1",
+  "description": "Versioned reference to the frozen statistical plan. Statistical methods are implemented by later specifications; the manifest freezes the method identity so observations are always analysed under one disclosed plan.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schema_version",
+    "statistical_plan_id",
+    "version",
+    "method_id",
+    "method_version",
+    "disclosure_level",
+    "content_hash"
+  ],
+  "properties": {
+    "schema_version": { "$ref": "common.schema.json#/$defs/schemaVersion" },
+    "statistical_plan_id": { "$ref": "common.schema.json#/$defs/identifier" },
+    "version": { "$ref": "common.schema.json#/$defs/version" },
+    "method_id": { "$ref": "common.schema.json#/$defs/identifier" },
+    "method_version": { "$ref": "common.schema.json#/$defs/version" },
+    "disclosure_level": { "$ref": "common.schema.json#/$defs/disclosureLevel" },
+    "content_hash": { "$ref": "common.schema.json#/$defs/contentHash" }
+  }
+}
