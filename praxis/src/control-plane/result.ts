@@ -5,6 +5,7 @@ export type CommandName =
   | "manifest.validate"
   | "manifest.register"
   | "manifest.show"
+  | "plan.preview"
   | "db.migrate";
 
 export type ErrorCode =
@@ -58,6 +59,7 @@ Usage:
   praxis manifest validate <manifest.json>                 Validate a manifest without persisting it
   praxis manifest register <manifest.json>                 Validate and idempotently register a manifest
   praxis manifest show <manifest_id> --version <version>   Show a registered manifest
+  praxis plan preview <manifest_id> --version <version>    Preview the deterministic run plan of a registered manifest
   praxis db migrate                                       Apply pending database migrations
 
 Options:

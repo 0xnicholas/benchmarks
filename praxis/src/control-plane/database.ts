@@ -6,7 +6,7 @@ import {
 } from "../platform/postgres/connection";
 import { type CommandName, type ControlPlaneResult, type ErrorResult, fail } from "./result";
 
-type DatabaseCommand = "db.migrate" | "manifest.register" | "manifest.show";
+type DatabaseCommand = "db.migrate" | "manifest.register" | "manifest.show" | "plan.preview";
 
 const MISSING_RELATION = "42P01";
 

@@ -1,0 +1,210 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/0xnicholas/benchmarks/praxis/contracts/plan/v1/run-plan.schema.json",
+  "title": "Praxis RunPlan v1",
+  "description": "Deterministic task run plan previewed from a frozen EvaluationManifest: expansion parameters, scheduling strata and waves, per-run bindings and coverage summary. Cross-module contract of execution orchestration.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schema_version",
+    "plan_id",
+    "formality",
+    "disclosure_level",
+    "manifest",
+    "expansion",
+    "candidate_order",
+    "coverage",
+    "waves",
+    "runs"
+  ],
+  "properties": {
+    "schema_version": { "const": 1 },
+    "plan_id": { "type": "string", "pattern": "^plan_[0-9a-f]{32}$" },
+    "formality": { "$ref": "#/$defs/formality" },
+    "disclosure_level": { "$ref": "#/$defs/disclosureLevel" },
+    "manifest": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "manifest_id",
+        "manifest_version",
+        "schema_version",
+        "formality",
+        "disclosure_level",
+        "content_hash"
+      ],
+      "properties": {
+        "manifest_id": { "type": "string" },
+        "manifest_version": { "type": "string" },
+        "schema_version": { "const": 1 },
+        "formality": { "$ref": "#/$defs/formality" },
+        "disclosure_level": { "$ref": "#/$defs/disclosureLevel" },
+        "content_hash": { "$ref": "#/$defs/contentHash" }
+      }
+    },
+    "expansion": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "repetitions",
+        "random_seed",
+        "strategy",
+        "algorithm_version",
+        "common_config"
+      ],
+      "properties": {
+        "repetitions": { "type": "integer", "minimum": 1 },
+        "random_seed": { "type": "string", "minLength": 1 },
+        "strategy": { "const": "task-world-stratified-candidate-interleave" },
+        "algorithm_version": { "const": 1 },
+        "common_config": { "$ref": "#/$defs/commonConfigBinding" }
+      }
+    },
+    "candidate_order": {
+      "type": "array",
+      "minItems": 1,
+      "uniqueItems": true,
+      "items": { "type": "string" }
+    },
+    "coverage": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "total_runs",
+        "tasks",
+        "worlds",
+        "candidates",
+        "strata",
+        "waves",
+        "repetitions",
+        "by_candidate",
+        "by_task",
+        "by_world"
+      ],
+      "properties": {
+        "total_runs": { "type": "integer", "minimum": 1 },
+        "tasks": { "type": "integer", "minimum": 1 },
+        "worlds": { "type": "integer", "minimum": 1 },
+        "candidates": { "type": "integer", "minimum": 1 },
+        "strata": { "type": "integer", "minimum": 1 },
+        "waves": { "type": "integer", "minimum": 1 },
+        "repetitions": { "type": "integer", "minimum": 1 },
+        "by_candidate": {
+          "type": "array",
+          "minItems": 1,
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["candidate_id", "runs"],
+            "properties": {
+              "candidate_id": { "type": "string" },
+              "runs": { "type": "integer", "minimum": 1 }
+            }
+          }
+        },
+        "by_task": {
+          "type": "array",
+          "minItems": 1,
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["task_id", "public_code", "runs", "strata"],
+            "properties": {
+              "task_id": { "type": "string" },
+              "public_code": { "type": "string" },
+              "runs": { "type": "integer", "minimum": 1 },
+              "strata": { "type": "integer", "minimum": 1 }
+            }
+          }
+        },
+        "by_world": {
+          "type": "array",
+          "minItems": 1,
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["world_id", "runs", "tasks"],
+            "properties": {
+              "world_id": { "type": "string" },
+              "runs": { "type": "integer", "minimum": 1 },
+              "tasks": { "type": "integer", "minimum": 1 }
+            }
+          }
+        }
+      }
+    },
+    "waves": {
+      "type": "array",
+      "minItems": 1,
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["wave", "stratum", "task_id", "world_id", "repetition", "candidate_order"],
+        "properties": {
+          "wave": { "type": "integer", "minimum": 1 },
+          "stratum": { "type": "integer", "minimum": 1 },
+          "task_id": { "type": "string" },
+          "world_id": { "type": "string" },
+          "repetition": { "type": "integer", "minimum": 1 },
+          "candidate_order": {
+            "type": "array",
+            "minItems": 1,
+            "uniqueItems": true,
+            "items": { "type": "string" }
+          }
+        }
+      }
+    },
+    "runs": {
+      "type": "array",
+      "minItems": 1,
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "run_id",
+          "position",
+          "wave",
+          "stratum",
+          "task_id",
+          "public_code",
+          "world_id",
+          "candidate_id",
+          "repetition",
+          "formality",
+          "manifest_content_hash",
+          "common_config"
+        ],
+        "properties": {
+          "run_id": { "type": "string", "pattern": "^run_[0-9a-f]{32}$" },
+          "position": { "type": "integer", "minimum": 1 },
+          "wave": { "type": "integer", "minimum": 1 },
+          "stratum": { "type": "integer", "minimum": 1 },
+          "task_id": { "type": "string" },
+          "public_code": { "type": "string" },
+          "world_id": { "type": "string" },
+          "candidate_id": { "type": "string" },
+          "repetition": { "type": "integer", "minimum": 1 },
+          "formality": { "$ref": "#/$defs/formality" },
+          "manifest_content_hash": { "$ref": "#/$defs/contentHash" },
+          "common_config": { "$ref": "#/$defs/commonConfigBinding" }
+        }
+      }
+    }
+  },
+  "$defs": {
+    "formality": { "enum": ["formal", "informal"] },
+    "disclosureLevel": { "enum": ["public", "controlled", "internal"] },
+    "contentHash": { "type": "string", "pattern": "^sha256:[0-9a-f]{64}$" },
+    "commonConfigBinding": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["common_config_id", "version", "content_hash"],
+      "properties": {
+        "common_config_id": { "type": "string" },
+        "version": { "type": "string" },
+        "content_hash": { "$ref": "#/$defs/contentHash" }
+      }
+    }
+  }
+}
