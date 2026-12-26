@@ -1,5 +1,6 @@
 import { afterEach, beforeAll, describe, expect, test } from "bun:test";
-import postgres from "postgres";
+import Ajv2020 from "ajv/dist/2020.js";
+import runPlanSchema from "../../contracts/plan/v1/run-plan.schema.json";
 import { migrateDatabase } from "./db-commands";
 import { registerManifestFile } from "./manifest-commands";
 import {
@@ -324,46 +325,48 @@ describe.skipIf(!postgresAvailable)("control plane: plan preview on PostgreSQL",
     expect(wrongVersion.json).toMatchObject({ ok: false, error: { code: "NOT_FOUND" } });
   });
 
-  test("refuses to preview a stored manifest whose document is invalid", async () => {
-    await registerManifestFile(
-      writeTempManifest(
-        frozen(
-          mutate(loadDevFixture(), (copy) => {
-            copy.manifest_id = "dev-synthetic-tampered";
-          }),
-        ),
+  test("cannot generate a plan from an invalid manifest that registration rejected", async () => {
+    const invalidFile = writeTempManifest(
+      frozen(
+        mutate(loadDevFixture(), (copy) => {
+          copy.manifest_id = "dev-synthetic-invalid-plan";
+          tasks(copy)[0]!.world_ids = ["dev-synthetic-world-missing"];
+        }),
       ),
-      undefined,
     );
-    const sql = postgres(temporaryPostgresUrl());
-    try {
-      await sql`
-        UPDATE evaluation_manifests
-        SET document = jsonb_set(document, '{plan,repetitions}', '0'::jsonb)
-        WHERE manifest_id = 'dev-synthetic-tampered' AND manifest_version = '1.0.0'`;
-    } finally {
-      await sql.end();
-    }
-
-    const result = await runCli([
+    const registered = await registerManifestFile(invalidFile, undefined);
+    const previewed = await runCli([
       "plan",
       "preview",
-      "dev-synthetic-tampered",
+      "dev-synthetic-invalid-plan",
       "--version",
       "1.0.0",
       "--format",
       "json",
     ]);
 
-    expect(result.exitCode).toBe(1);
-    expect(result.json).toMatchObject({
+    expect(registered.ok).toBe(false);
+    expect(previewed.exitCode).toBe(1);
+    expect(previewed.json).toMatchObject({
       ok: false,
       command: "plan.preview",
-      error: {
-        code: "INVALID_MANIFEST",
-        issues: [{ code: "SCHEMA_INVALID", path: "/plan/repetitions" }],
-      },
+      error: { code: "NOT_FOUND" },
     });
+  });
+
+  test("conforms to the published versioned run-plan JSON schema", async () => {
+    const ajv = new Ajv2020({ strict: true });
+    const validate = ajv.compile(runPlanSchema);
+    const fixturePlan = await preview("dev-synthetic-evaluation", "1.0.0");
+
+    expect(validate(planOf(fixturePlan))).toBe(true);
+    expect(validate({ ...planOf(fixturePlan), schema_version: 2 })).toBe(false);
+    expect(
+      validate({
+        ...planOf(fixturePlan),
+        runs: [{ ...planOf(fixturePlan).runs[0]!, candidate_id: undefined }],
+      }),
+    ).toBe(false);
   });
 
   test("rejects missing manifest id or version with a usage error", async () => {
@@ -399,6 +402,38 @@ describe.skipIf(!postgresAvailable)("control plane: plan preview on PostgreSQL",
     );
     expect(result.stdout).toContain("waves 4 · random seed dev-synthetic-seed-0001");
     expect(result.stdout).toContain("candidate order (first wave):");
+    expect(result.stdout).toContain(
+      "task dev-synthetic-task-001 (DEV-SYNTH-001): 4 runs across 1 strata",
+    );
+    expect(result.stdout).toContain("world dev-synthetic-world-beta: 4 runs across 1 tasks");
+    expect(result.stdout).toContain(
+      "interleaving dev-synthetic-task-001 @ dev-synthetic-world-alpha:",
+    );
+    expect(result.stdout).toContain("rep 1 [");
+    expect(result.stdout).toContain("rep 2 [");
     expect(result.stderr).toBe("");
+  });
+
+  test("counts only worlds that tasks actually schedule in plan coverage", async () => {
+    const document = frozen(
+      mutate(loadDevFixture(), (copy) => {
+        copy.manifest_version = "5.0.0";
+        list(copy, "worlds").push({
+          ...list(copy, "worlds")[1]!,
+          world_id: "dev-synthetic-world-unscheduled",
+        });
+      }),
+    );
+    const registered = await registerManifestFile(writeTempManifest(document), undefined);
+    expect(registered.ok).toBe(true);
+
+    const result = await preview("dev-synthetic-evaluation", "5.0.0");
+    const plan = planOf(result);
+
+    expect(plan.coverage.worlds).toBe(2);
+    expect(plan.coverage.by_world.map((world) => world.world_id)).toEqual([
+      "dev-synthetic-world-alpha",
+      "dev-synthetic-world-beta",
+    ]);
   });
 });

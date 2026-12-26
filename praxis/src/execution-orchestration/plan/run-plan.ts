@@ -1,8 +1,5 @@
 import { createHash } from "node:crypto";
-import {
-  canonicalJson,
-  computeContentHash,
-} from "../../evaluation-definition/manifest/content-hash";
+import { computeContentHash } from "../../evaluation-definition/manifest/content-hash";
 import { manifestIdentity } from "../../evaluation-definition/manifest/components";
 import type {
   DisclosureLevel,
@@ -13,7 +10,7 @@ import type {
 
 export const PLAN_EXPANSION_STRATEGY = "task-world-stratified-candidate-interleave" as const;
 
-export interface ConfigBinding {
+export interface CommonConfigBinding {
   readonly common_config_id: string;
   readonly version: string;
   readonly content_hash: string;
@@ -31,7 +28,7 @@ export interface PlannedRun {
   readonly repetition: number;
   readonly formality: Formality;
   readonly manifest_content_hash: string;
-  readonly common_config: ConfigBinding;
+  readonly common_config: CommonConfigBinding;
 }
 
 export interface PlanWave {
@@ -56,7 +53,6 @@ export interface PlanCoverage {
     readonly task_id: string;
     readonly public_code: string;
     readonly runs: number;
-    readonly worlds: number;
     readonly strata: number;
   }[];
   readonly by_world: readonly {
@@ -77,7 +73,7 @@ export interface RunPlan {
     readonly random_seed: string;
     readonly strategy: typeof PLAN_EXPANSION_STRATEGY;
     readonly algorithm_version: 1;
-    readonly common_config: ConfigBinding;
+    readonly common_config: CommonConfigBinding;
   };
   readonly candidate_order: readonly string[];
   readonly coverage: PlanCoverage;
@@ -87,7 +83,7 @@ export interface RunPlan {
 
 export function buildRunPlan(manifest: EvaluationManifest): RunPlan {
   const random = createSeededRandom(manifest.plan.random_seed);
-  const configBinding: ConfigBinding = {
+  const commonConfig: CommonConfigBinding = {
     common_config_id: manifest.common_config.common_config_id,
     version: manifest.common_config.version,
     content_hash: manifest.common_config.content_hash,
@@ -96,15 +92,13 @@ export function buildRunPlan(manifest: EvaluationManifest): RunPlan {
 
   const runs: PlannedRun[] = [];
   const waves: PlanWave[] = [];
-  const worldTaskIds = new Map<string, Set<string>>();
+  const coveredWorldIds = new Set<string>();
   let stratumIndex = 0;
 
   for (const task of manifest.task_set.tasks) {
     for (const worldId of task.world_ids) {
       stratumIndex += 1;
-      const taskIds = worldTaskIds.get(worldId) ?? new Set<string>();
-      taskIds.add(task.task_id);
-      worldTaskIds.set(worldId, taskIds);
+      coveredWorldIds.add(worldId);
 
       for (let repetition = 1; repetition <= manifest.plan.repetitions; repetition += 1) {
         const shuffled = shuffle(candidateIds, random);
@@ -137,19 +131,19 @@ export function buildRunPlan(manifest: EvaluationManifest): RunPlan {
             repetition,
             formality: manifest.formality,
             manifest_content_hash: manifest.content_hash,
-            common_config: configBinding,
+            common_config: commonConfig,
           });
         }
       }
     }
   }
 
-  const firstWaveOrder = waves[0]?.candidate_order ?? [];
-  const candidateOrder = firstWaveOrder.length > 0 ? [...firstWaveOrder] : candidateIds;
+  const candidateOrder = [...(waves[0]?.candidate_order ?? candidateIds)];
+  const coveredWorlds = manifest.worlds.filter((world) => coveredWorldIds.has(world.world_id));
   const coverage: PlanCoverage = {
     total_runs: runs.length,
     tasks: manifest.task_set.tasks.length,
-    worlds: manifest.worlds.length,
+    worlds: coveredWorlds.length,
     candidates: manifest.candidates.length,
     strata: stratumIndex,
     waves: waves.length,
@@ -162,39 +156,38 @@ export function buildRunPlan(manifest: EvaluationManifest): RunPlan {
       task_id: task.task_id,
       public_code: task.public_code,
       runs: runs.filter((run) => run.task_id === task.task_id).length,
-      worlds: task.world_ids.length,
       strata: task.world_ids.length,
     })),
-    by_world: manifest.worlds.map((world) => ({
+    by_world: coveredWorlds.map((world) => ({
       world_id: world.world_id,
       runs: runs.filter((run) => run.world_id === world.world_id).length,
-      tasks: worldTaskIds.get(world.world_id)?.size ?? 0,
+      tasks: manifest.task_set.tasks.filter((task) => task.world_ids.includes(world.world_id))
+        .length,
     })),
   };
 
-  const identity = manifestIdentity(manifest);
   const planCore = {
     schema_version: 1 as const,
     formality: manifest.formality,
     disclosure_level: manifest.disclosure_level,
-    manifest: identity,
+    manifest: manifestIdentity(manifest),
     expansion: {
       repetitions: manifest.plan.repetitions,
       random_seed: manifest.plan.random_seed,
       strategy: PLAN_EXPANSION_STRATEGY,
       algorithm_version: 1 as const,
-      common_config: configBinding,
+      common_config: commonConfig,
     },
     candidate_order: candidateOrder,
     coverage,
     waves,
     runs,
   };
-  const planDigest = createHash("sha256").update(canonicalJson(planCore), "utf8").digest("hex");
+  const planDigest = computeContentHash(planCore).slice("sha256:".length);
   return { ...planCore, plan_id: `plan_${planDigest.slice(0, 32)}` };
 }
 
-export function planRunId(input: {
+function planRunId(input: {
   readonly manifest_content_hash: string;
   readonly task_id: string;
   readonly world_id: string;
@@ -221,10 +214,7 @@ function createSeededRandom(seed: string): () => number {
   let pool = Buffer.alloc(0);
   return () => {
     if (pool.length < 4) {
-      pool = Buffer.concat([
-        pool,
-        createHash("sha256").update(`${seed}:${counter}`, "utf8").digest(),
-      ]);
+      pool = createHash("sha256").update(`${seed}:${counter}`, "utf8").digest();
       counter += 1;
     }
     const value = pool.readUInt32BE(0);
