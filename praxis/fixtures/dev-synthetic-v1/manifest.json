@@ -4,14 +4,14 @@
   "manifest_version": "1.0.0",
   "formality": "informal",
   "disclosure_level": "public",
-  "content_hash": "sha256:0bb6d349ad593b03daa17e47625da8b7fc73a993967059c6054e3d79253d1ae7",
+  "content_hash": "sha256:272ae6b34988c5599e373c5fc672bb1d8576acd1f03fe97a59a40b5f7c72d3a1",
   "task_set": {
     "schema_version": 1,
     "task_set_id": "dev-synthetic-task-set",
     "version": "1.0.0",
     "formality": "informal",
     "disclosure_level": "public",
-    "content_hash": "sha256:71262ec01685d16faed0659fcd441d4f9f51e804eed7639a7420364149d5a815",
+    "content_hash": "sha256:db397eefb413653ab4be0ad6f7b7dcccacd6df3d50e760f45ad10f21fe4d980b",
     "tasks": [
       {
         "task_id": "dev-synthetic-task-001",
@@ -23,7 +23,8 @@
         ],
         "scorer_ids": [
           "dev-synthetic-scorer"
-        ]
+        ],
+        "prompt": "Using only the provided world materials, draft the Friday client status note for Northglobe Paperworks covering the printing pilot delay and the unpaid invoice 1042."
       },
       {
         "task_id": "dev-synthetic-task-002",
@@ -35,7 +36,8 @@
         ],
         "scorer_ids": [
           "dev-synthetic-scorer"
-        ]
+        ],
+        "prompt": "Using only the provided world materials, reconcile the monthly expense sheet against the receipt archive and record every discrepancy with supporting document references."
       }
     ]
   },
@@ -64,7 +66,7 @@
     "common_config_id": "dev-synthetic-common-config",
     "version": "1.0.0",
     "disclosure_level": "public",
-    "content_hash": "sha256:460ce13d5ee961819a71356bbc4933a012daaf3337e91c915cb13e3c61ba27c9",
+    "content_hash": "sha256:7efc0262b19e688eb9923068fca361be9fa5c7d790173cf6357872455e2b2099",
     "budget": {
       "max_model_turns": 6,
       "max_tool_calls": 20,
@@ -94,6 +96,10 @@
     "concurrency": {
       "global": 2,
       "per_candidate": 1
+    },
+    "context_policy": {
+      "strategy": "keep_recent_turns",
+      "max_input_tokens": 272000
     }
   },
   "candidates": [

@@ -291,6 +291,30 @@ describe("control plane: manifest validate", () => {
 
     expectRejection(result, "INVALID_REFERENCE", "/candidates/1");
   });
+
+  test("keeps prompt and context policy additive in v1 so pre-execution v1 manifests stay valid", async () => {
+    const missingPrompt = await validateFixture((copy) => {
+      delete tasks(copy)[0]!.prompt;
+    });
+    const missingContextPolicy = await validateFixture((copy) => {
+      delete section(copy, "common_config").context_policy;
+    });
+
+    expect(missingPrompt.result.exitCode).toBe(0);
+    expect(missingContextPolicy.result.exitCode).toBe(0);
+  });
+
+  test("rejects candidate-specific budget or prompt overrides inside adapter config", async () => {
+    const adapterBudget = await validateFixture((copy) => {
+      section(list(copy, "candidates")[0]!, "adapter").budget = { max_model_turns: 99 };
+    });
+    const adapterPrompt = await validateFixture((copy) => {
+      section(list(copy, "candidates")[0]!, "adapter").system_prompt = "candidate override";
+    });
+
+    expectRejection(adapterBudget.result, "SCHEMA_INVALID", "/candidates/0/adapter");
+    expectRejection(adapterPrompt.result, "SCHEMA_INVALID", "/candidates/0/adapter");
+  });
 });
 
 describe("control plane: material disclosure levels", () => {

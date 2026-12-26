@@ -2,6 +2,7 @@ import { parseArgs } from "node:util";
 import { migrateDatabase } from "./db-commands";
 import { registerManifestFile, showManifest, validateManifestFile } from "./manifest-commands";
 import { previewRunPlan } from "./plan-commands";
+import { showRun, startRun } from "./run-commands";
 import { type ControlPlaneResult, USAGE, usage } from "./result";
 
 export interface CliIo {
@@ -19,6 +20,8 @@ interface ParsedArguments {
   readonly format: "text" | "json";
   readonly databaseUrl: string | undefined;
   readonly version: string | undefined;
+  readonly runId: string | undefined;
+  readonly script: string | undefined;
   readonly help: boolean;
 }
 
@@ -48,6 +51,8 @@ function parseArguments(argv: readonly string[]): ParsedArguments {
       format: { type: "string" },
       "database-url": { type: "string" },
       version: { type: "string" },
+      "run-id": { type: "string" },
+      script: { type: "string" },
       help: { type: "boolean", short: "h" },
     },
   });
@@ -60,6 +65,8 @@ function parseArguments(argv: readonly string[]): ParsedArguments {
     format,
     databaseUrl: values["database-url"],
     version: values.version,
+    runId: values["run-id"],
+    script: values.script,
     help: values.help ?? false,
   };
 }
@@ -92,6 +99,23 @@ async function dispatch(parsed: ParsedArguments): Promise<ControlPlaneResult> {
     return parsed.version === undefined
       ? usage("plan preview requires --version <manifest_version>")
       : previewRunPlan(target, parsed.version, parsed.databaseUrl);
+  }
+  if (command === "run start") {
+    if (target === undefined) {
+      return usage("run start requires a manifest id");
+    }
+    if (parsed.version === undefined) {
+      return usage("run start requires --version <manifest_version>");
+    }
+    if (parsed.runId === undefined) {
+      return usage("run start requires --run-id <planned_run_id>");
+    }
+    return startRun(target, parsed.version, parsed.runId, parsed.script, parsed.databaseUrl);
+  }
+  if (command === "run show") {
+    return target === undefined
+      ? usage("run show requires a run id")
+      : showRun(target, parsed.databaseUrl);
   }
   if (command === "db migrate") {
     return migrateDatabase(parsed.databaseUrl);

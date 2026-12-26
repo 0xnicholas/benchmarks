@@ -1,0 +1,294 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/0xnicholas/benchmarks/praxis/contracts/run/v1/run-detail.schema.json",
+  "title": "Praxis RunDetail v1",
+  "description": "Operator-facing run record with independent execution, validity, scoring and cost status machines, plus its attempts, model calls, preset deliverables and ordered run events.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["run", "attempts", "events"],
+  "properties": {
+    "run": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "schema_version",
+        "run_id",
+        "plan_id",
+        "manifest",
+        "task_id",
+        "public_code",
+        "world_id",
+        "candidate_id",
+        "blinded_candidate_id",
+        "repetition",
+        "common_config",
+        "price_snapshot",
+        "formality",
+        "notice",
+        "execution_status",
+        "validity_status",
+        "scoring_status",
+        "cost_status",
+        "stop_reason",
+        "failure",
+        "started_at",
+        "finished_at"
+      ],
+      "properties": {
+        "schema_version": { "const": 1 },
+        "run_id": { "type": "string", "pattern": "^run_[0-9a-f]{32}$" },
+        "plan_id": { "type": "string", "pattern": "^plan_[0-9a-f]{32}$" },
+        "manifest": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["manifest_id", "manifest_version", "content_hash"],
+          "properties": {
+            "manifest_id": { "type": "string" },
+            "manifest_version": { "type": "string" },
+            "content_hash": { "$ref": "#/$defs/contentHash" }
+          }
+        },
+        "task_id": { "type": "string" },
+        "public_code": { "type": "string" },
+        "world_id": { "type": "string" },
+        "candidate_id": { "type": "string" },
+        "blinded_candidate_id": { "type": "string", "pattern": "^blind_[0-9a-f]{24}$" },
+        "repetition": { "type": "integer", "minimum": 1 },
+        "common_config": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["common_config_id", "version", "content_hash"],
+          "properties": {
+            "common_config_id": { "type": "string" },
+            "version": { "type": "string" },
+            "content_hash": { "$ref": "#/$defs/contentHash" }
+          }
+        },
+        "price_snapshot": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["price_snapshot_id", "version", "content_hash"],
+          "properties": {
+            "price_snapshot_id": { "type": "string" },
+            "version": { "type": "string" },
+            "content_hash": { "$ref": "#/$defs/contentHash" }
+          }
+        },
+        "formality": { "enum": ["formal", "informal"] },
+        "notice": { "type": "string", "minLength": 1 },
+        "execution_status": { "enum": ["running", "succeeded", "failed"] },
+        "validity_status": { "enum": ["valid", "pending_approval", "invalid"] },
+        "scoring_status": { "enum": ["pending", "scored"] },
+        "cost_status": {
+          "enum": ["pending_aggregation", "measured", "estimated", "missing"]
+        },
+        "stop_reason": { "type": ["string", "null"] },
+        "failure": { "$ref": "#/$defs/failure" },
+        "started_at": { "type": "string", "minLength": 1 },
+        "finished_at": { "type": ["string", "null"] }
+      }
+    },
+    "attempts": {
+      "type": "array",
+      "minItems": 1,
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "attempt_id",
+          "run_id",
+          "attempt_number",
+          "execution_status",
+          "stop_reason",
+          "failure",
+          "adapter",
+          "started_at",
+          "finished_at",
+          "model_calls",
+          "deliverables"
+        ],
+        "properties": {
+          "attempt_id": { "type": "string", "pattern": "^attempt_[0-9a-f]{32}$" },
+          "run_id": { "type": "string", "pattern": "^run_[0-9a-f]{32}$" },
+          "attempt_number": { "type": "integer", "minimum": 1 },
+          "execution_status": { "enum": ["running", "succeeded", "failed"] },
+          "stop_reason": { "type": ["string", "null"] },
+          "failure": { "$ref": "#/$defs/failure" },
+          "adapter": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "kind",
+              "adapter_version",
+              "expected_version_fingerprint",
+              "reported_version_fingerprint"
+            ],
+            "properties": {
+              "kind": { "type": "string" },
+              "adapter_version": { "type": "string" },
+              "expected_version_fingerprint": { "type": "string" },
+              "reported_version_fingerprint": { "type": ["string", "null"] }
+            }
+          },
+          "started_at": { "type": "string", "minLength": 1 },
+          "finished_at": { "type": ["string", "null"] },
+          "model_calls": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": [
+                "model_call_id",
+                "run_id",
+                "attempt_id",
+                "turn_number",
+                "model_id",
+                "version_fingerprint",
+                "provider_request_id",
+                "status",
+                "request_messages",
+                "response_content",
+                "usage",
+                "error",
+                "created_at"
+              ],
+              "properties": {
+                "model_call_id": { "type": "string", "pattern": "^call_[0-9a-f]{32}$" },
+                "run_id": { "type": "string" },
+                "attempt_id": { "type": "string" },
+                "turn_number": { "type": "integer", "minimum": 1 },
+                "model_id": { "type": "string" },
+                "version_fingerprint": { "type": ["string", "null"] },
+                "provider_request_id": { "type": ["string", "null"] },
+                "status": { "enum": ["succeeded", "transport_error"] },
+                "request_messages": {
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "additionalProperties": false,
+                    "required": ["role", "content"],
+                    "properties": {
+                      "role": { "enum": ["system", "user", "assistant"] },
+                      "content": { "type": "string" }
+                    }
+                  }
+                },
+                "response_content": { "type": ["string", "null"] },
+                "usage": {
+                  "anyOf": [
+                    { "type": "null" },
+                    {
+                      "type": "object",
+                      "additionalProperties": false,
+                      "required": ["input_tokens", "output_tokens"],
+                      "properties": {
+                        "input_tokens": { "type": "integer", "minimum": 0 },
+                        "output_tokens": { "type": "integer", "minimum": 0 }
+                      }
+                    }
+                  ]
+                },
+                "error": {
+                  "anyOf": [
+                    { "type": "null" },
+                    {
+                      "type": "object",
+                      "additionalProperties": false,
+                      "required": ["failure_class", "message", "provider_request_id"],
+                      "properties": {
+                        "failure_class": { "type": "string" },
+                        "message": { "type": "string" },
+                        "provider_request_id": { "type": ["string", "null"] }
+                      }
+                    }
+                  ]
+                },
+                "created_at": { "type": "string", "minLength": 1 }
+              }
+            }
+          },
+          "deliverables": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": [
+                "deliverable_id",
+                "run_id",
+                "attempt_id",
+                "model_call_id",
+                "deliverable_index",
+                "name",
+                "media_type",
+                "content",
+                "content_sha256",
+                "formality",
+                "notice",
+                "created_at"
+              ],
+              "properties": {
+                "deliverable_id": { "type": "string", "pattern": "^del_[0-9a-f]{32}$" },
+                "run_id": { "type": "string" },
+                "attempt_id": { "type": "string" },
+                "model_call_id": { "type": "string" },
+                "deliverable_index": { "type": "integer", "minimum": 0 },
+                "name": { "type": "string" },
+                "media_type": { "type": "string" },
+                "content": { "type": "string" },
+                "content_sha256": { "$ref": "#/$defs/contentHash" },
+                "formality": { "const": "informal" },
+                "notice": { "type": "string", "minLength": 1 },
+                "created_at": { "type": "string", "minLength": 1 }
+              }
+            }
+          }
+        }
+      }
+    },
+    "events": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "run_id",
+          "sequence",
+          "attempt_id",
+          "event_type",
+          "schema_version",
+          "occurred_at",
+          "data"
+        ],
+        "properties": {
+          "run_id": { "type": "string" },
+          "sequence": { "type": "integer", "minimum": 1 },
+          "attempt_id": { "type": ["string", "null"] },
+          "event_type": { "type": "string" },
+          "schema_version": { "const": 1 },
+          "occurred_at": { "type": "string", "minLength": 1 },
+          "data": { "type": "object" }
+        }
+      }
+    }
+  },
+  "$defs": {
+    "contentHash": { "type": "string", "pattern": "^sha256:[0-9a-f]{64}$" },
+    "failure": {
+      "anyOf": [
+        { "type": "null" },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["kind", "message"],
+          "properties": {
+            "kind": { "type": "string" },
+            "message": { "type": "string" },
+            "failure_class": { "type": "string" },
+            "provider_request_id": { "type": ["string", "null"] },
+            "budget": { "type": "string" }
+          }
+        }
+      ]
+    }
+  }
+}
