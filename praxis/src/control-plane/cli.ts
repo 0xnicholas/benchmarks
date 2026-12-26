@@ -1,6 +1,7 @@
 import { parseArgs } from "node:util";
 import { migrateDatabase } from "./db-commands";
 import { registerManifestFile, showManifest, validateManifestFile } from "./manifest-commands";
+import { previewRunPlan } from "./plan-commands";
 import { type ControlPlaneResult, USAGE, usage } from "./result";
 
 export interface CliIo {
@@ -83,6 +84,14 @@ async function dispatch(parsed: ParsedArguments): Promise<ControlPlaneResult> {
     return parsed.version === undefined
       ? usage("manifest show requires --version <manifest_version>")
       : showManifest(target, parsed.version, parsed.databaseUrl);
+  }
+  if (command === "plan preview") {
+    if (target === undefined) {
+      return usage("plan preview requires a manifest id");
+    }
+    return parsed.version === undefined
+      ? usage("plan preview requires --version <manifest_version>")
+      : previewRunPlan(target, parsed.version, parsed.databaseUrl);
   }
   if (command === "db migrate") {
     return migrateDatabase(parsed.databaseUrl);
