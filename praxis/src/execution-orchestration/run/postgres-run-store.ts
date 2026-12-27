@@ -821,6 +821,19 @@ export class PostgresRunStore {
     });
   }
 
+  async appendRunEvent(
+    db: Sql | TransactionSql,
+    event: {
+      readonly run_id: string;
+      readonly attempt_id: string | null;
+      readonly event_type: string;
+      readonly occurred_at: string;
+      readonly data: Record<string, unknown>;
+    },
+  ): Promise<void> {
+    await appendEvent(db, event);
+  }
+
   async finishExecution(input: {
     readonly run_id: string;
     readonly attempt_id: string;

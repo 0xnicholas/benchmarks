@@ -8,6 +8,8 @@ export type CommandName =
   | "plan.preview"
   | "run.start"
   | "run.show"
+  | "evidence.seal"
+  | "evidence.verify"
   | "db.migrate";
 
 export type ErrorCode =
@@ -23,6 +25,10 @@ export type ErrorCode =
   | "WORLD_SNAPSHOT_UNAVAILABLE"
   | "WORLD_SNAPSHOT_HASH_MISMATCH"
   | "WORLD_SNAPSHOT_INVALID"
+  | "RUN_NOT_TERMINAL"
+  | "EVIDENCE_NOT_SEALED"
+  | "EVIDENCE_SEAL_FAILED"
+  | "EVIDENCE_VERIFICATION_FAILED"
   | "STORAGE_ERROR";
 
 export interface OkResult<T> {
@@ -72,6 +78,8 @@ Usage:
   praxis run start <manifest_id> --version <version> --run-id <planned_run_id> [--script <fake-script.json>]
                                                           Start one planned fake-adapter run and execute Attempt 1
   praxis run show <run_id>                                Show a run record, attempts, tool calls, sandbox outcomes, deliverables and ordered run events
+  praxis evidence seal <run_id>                           Seal a terminal run's events, trace, deliverables and hashes into immutable content-addressed artifacts
+  praxis evidence verify <run_id>                         Verify a sealed run evidence manifest and all referenced artifact and event hashes
   praxis db migrate                                       Apply pending database migrations
 
 Options:
@@ -79,6 +87,7 @@ Options:
   --database-url <url>    PostgreSQL URL (default: PRAXIS_DATABASE_URL)
   --run-id <run_id>       Planned run identifier from "praxis plan preview" (for run start)
   --script <path>         Fake adapter script JSON file (for run start; a deterministic fake script is used when omitted)
+  --artifact-store <dir>  Local content-addressed artifact store root (default: PRAXIS_ARTIFACT_STORE_DIR or .praxis/artifacts)
   --help                  Show this help
 
 Every command prints a machine-readable result (ok, summary, data or error) and exits 0 on
