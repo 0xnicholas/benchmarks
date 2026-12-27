@@ -183,6 +183,10 @@ describe.skipIf(!postgresAvailable)("control plane: sealed run evidence", () => 
       formality: "informal",
       disclosure_level: "public",
       scoring: { status: "pending" },
+      cost: {
+        status: started.run.cost_status,
+        price_snapshot: started.run.price_snapshot,
+      },
     });
     expect(manifest.notice.length).toBeGreaterThan(0);
     expect(manifest.blinded_candidate_id).toMatch(/^blind_[0-9a-f]{24}$/);
@@ -551,5 +555,49 @@ describe.skipIf(!postgresAvailable)("control plane: sealed run evidence", () => 
     expect(
       issues.some((issue) => issue.code === "ARTIFACT_MISSING" && issue.target === "events"),
     ).toBe(true);
+  }, 30_000);
+
+  test("verification fails on forged post-seal DB deliverables, call sets, attempt states, and seal row pointer drift", async () => {
+    const version = "31.6.0";
+    const storeDir = makeStoreDir();
+    await registerVersion(version);
+
+    const runA = await startRichRun(version);
+    await sealRun(runA.planned.run_id, storeDir);
+    await withSql(async (sql) => {
+      const attempt =
+        await sql`SELECT attempt_id FROM attempts WHERE run_id = ${runA.planned.run_id}`;
+      const attemptId = (attempt[0] as any).attempt_id as string;
+      await sql`
+        INSERT INTO attempt_deliverables (
+          deliverable_id, run_id, attempt_id, model_call_id, deliverable_index, name, media_type,
+          content, content_sha256, formality, notice, created_at
+        ) VALUES (
+          'del_ffffffffffffffffffffffffffffffff', ${runA.planned.run_id}, ${attemptId}, ${null}, 99,
+          'forged.md', 'text/markdown', 'forged direct DB write', ${"sha256:" + "1".repeat(64)},
+          'informal', 'forged', now()
+        )`;
+    });
+    let issues = await expectVerificationFailure(runA.planned.run_id, storeDir);
+    expect(issues.some((issue) => issue.code === "DELIVERABLE_SET_MISMATCH")).toBe(true);
+
+    const runB = await startRichRun(version);
+    await sealRun(runB.planned.run_id, storeDir);
+    await withSql(
+      (sql) =>
+        sql`UPDATE attempts SET stop_reason = 'forged_stop' WHERE run_id = ${runB.planned.run_id}`,
+    );
+    issues = await expectVerificationFailure(runB.planned.run_id, storeDir);
+    expect(issues.some((issue) => issue.code === "ATTEMPT_STATE_MISMATCH")).toBe(true);
+
+    const runC = await startRichRun(version);
+    await sealRun(runC.planned.run_id, storeDir);
+    await withSql(async (sql) => {
+      await sql.unsafe("SET session_replication_role = 'replica'");
+      await sql`UPDATE run_evidence_seals SET events_sha256 = ${"sha256:" + "2".repeat(64)} WHERE run_id = ${runC.planned.run_id}`;
+      await sql.unsafe("SET session_replication_role = 'origin'");
+    });
+    issues = await expectVerificationFailure(runC.planned.run_id, storeDir);
+    expect(issues.some((issue) => issue.code === "SEAL_POINTER_MISMATCH")).toBe(true);
   }, 30_000);
 });

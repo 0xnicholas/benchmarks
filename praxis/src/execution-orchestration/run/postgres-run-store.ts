@@ -1,6 +1,5 @@
 import { createHash } from "node:crypto";
 import type { JSONValue, Sql, TransactionSql } from "postgres";
-import { computeContentHash } from "../../evaluation-definition/manifest/content-hash";
 
 export const INFORMAL_RUN_NOTICE =
   "Informal synthetic development run output; not a formal evaluation result.";
@@ -568,7 +567,7 @@ export class PostgresRunStore {
           ${input.attempt_id}, ${input.run_id}, 1, 'running',
           ${input.adapter_kind}, ${input.adapter_version}, ${input.expected_version_fingerprint}, ${input.started_at}
         )`;
-      await appendRunEvent(tx, {
+      await appendEvent(tx, {
         run_id: input.run_id,
         attempt_id: null,
         event_type: "run.started",
@@ -585,7 +584,7 @@ export class PostgresRunStore {
           blinded_candidate_id: input.blinded_candidate_id,
         },
       });
-      await appendRunEvent(tx, {
+      await appendEvent(tx, {
         run_id: input.run_id,
         attempt_id: input.attempt_id,
         event_type: "attempt.started",
@@ -646,7 +645,7 @@ export class PostgresRunStore {
             'informal', ${INFORMAL_DELIVERABLE_NOTICE}, ${input.occurred_at}
           )`;
       }
-      await appendRunEvent(tx, {
+      await appendEvent(tx, {
         run_id: input.run_id,
         attempt_id: input.attempt_id,
         event_type: response !== null ? "model.call.succeeded" : "model.call.transport_error",
@@ -660,7 +659,7 @@ export class PostgresRunStore {
         },
       });
       for (const deliverable of deliverables) {
-        await appendRunEvent(tx, {
+        await appendEvent(tx, {
           run_id: input.run_id,
           attempt_id: input.attempt_id,
           event_type: "deliverable.recorded",
@@ -699,7 +698,7 @@ export class PostgresRunStore {
           ${input.error === null ? null : tx.json(input.error as unknown as JSONValue)},
           ${input.duration_ms}, ${input.occurred_at}
         )`;
-      await appendRunEvent(tx, {
+      await appendEvent(tx, {
         run_id: input.run_id,
         attempt_id: input.attempt_id,
         event_type: `tool.call.${input.status}`,
@@ -731,7 +730,7 @@ export class PostgresRunStore {
     readonly snapshot_hash: string;
     readonly occurred_at: string;
   }): Promise<void> {
-    await appendRunEvent(this.#sql, {
+    await appendEvent(this.#sql, {
       run_id: input.run_id,
       attempt_id: input.attempt_id,
       event_type: "sandbox.created",
@@ -790,7 +789,7 @@ export class PostgresRunStore {
           )`;
       }
       for (const deliverable of deliverables) {
-        await appendRunEvent(tx, {
+        await appendEvent(tx, {
           run_id: input.run_id,
           attempt_id: input.attempt_id,
           event_type: "deliverable.recorded",
@@ -806,7 +805,7 @@ export class PostgresRunStore {
           },
         });
       }
-      await appendRunEvent(tx, {
+      await appendEvent(tx, {
         run_id: input.run_id,
         attempt_id: input.attempt_id,
         event_type: "sandbox.collected",
@@ -820,6 +819,19 @@ export class PostgresRunStore {
         },
       });
     });
+  }
+
+  async appendRunEvent(
+    db: Sql | TransactionSql,
+    event: {
+      readonly run_id: string;
+      readonly attempt_id: string | null;
+      readonly event_type: string;
+      readonly occurred_at: string;
+      readonly data: Record<string, unknown>;
+    },
+  ): Promise<void> {
+    await appendEvent(db, event);
   }
 
   async finishExecution(input: {
@@ -851,7 +863,7 @@ export class PostgresRunStore {
             failure = ${input.failure === null ? null : tx.json(input.failure as unknown as JSONValue)},
             finished_at = ${input.finished_at}
         WHERE run_id = ${input.run_id}`;
-      await appendRunEvent(tx, {
+      await appendEvent(tx, {
         run_id: input.run_id,
         attempt_id: input.attempt_id,
         event_type: "attempt.finished",
@@ -862,7 +874,7 @@ export class PostgresRunStore {
           stop_reason: input.stop_reason,
         },
       });
-      await appendRunEvent(tx, {
+      await appendEvent(tx, {
         run_id: input.run_id,
         attempt_id: null,
         event_type: "run.finished",
@@ -880,7 +892,7 @@ export class PostgresRunStore {
   }
 }
 
-export async function appendRunEvent(
+async function appendEvent(
   db: Executor,
   event: {
     readonly run_id: string;
@@ -901,15 +913,6 @@ export async function appendRunEvent(
 
 export function derivedId(prefix: string, seed: string): string {
   return `${prefix}_${createHash("sha256").update(seed, "utf8").digest("hex").slice(0, 32)}`;
-}
-
-export function blindCandidateId(manifestContentHash: string, candidateId: string): string {
-  const digest = computeContentHash({
-    purpose: "candidate-blinding",
-    manifest_content_hash: manifestContentHash,
-    candidate_id: candidateId,
-  }).slice("sha256:".length);
-  return `blind_${digest.slice(0, 24)}`;
 }
 
 function toIso(value: Date | string): string {

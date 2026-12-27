@@ -1,8 +1,8 @@
 import { PostgresManifestRegistry } from "../evaluation-definition/manifest/postgres-registry";
 import { validateManifest } from "../evaluation-definition/manifest/validate";
 import { buildRunPlan } from "../execution-orchestration/plan/run-plan";
+import { blindCandidateId } from "../execution-orchestration/run/blinding";
 import {
-  blindCandidateId,
   derivedId,
   PostgresRunStore,
   type RunDetailView,

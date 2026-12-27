@@ -1,5 +1,5 @@
 import type { Sql } from "postgres";
-import { appendRunEvent } from "../execution-orchestration/run/postgres-run-store";
+import { PostgresRunStore } from "../execution-orchestration/run/postgres-run-store";
 import type { SealRecord } from "./run-evidence";
 
 interface SealRow {
@@ -40,7 +40,7 @@ export class PostgresEvidenceSealStore {
           SELECT * FROM run_evidence_seals WHERE run_id = ${record.run_id}`;
         return { record: toRecord(existing!), inserted: false };
       }
-      await appendRunEvent(tx, {
+      await new PostgresRunStore(this.#sql).appendRunEvent(tx, {
         run_id: record.run_id,
         attempt_id: null,
         event_type: "run.sealed",

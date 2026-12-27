@@ -3,15 +3,18 @@ import type { ValidateFunction } from "ajv/dist/2020.js";
 import runEvidenceSchema from "../../contracts/evidence/v1/run-evidence-manifest.schema.json";
 import { canonicalJson } from "../evaluation-definition/manifest/content-hash";
 import type { EvaluationManifest } from "../evaluation-definition/manifest/types";
-import {
-  blindCandidateId,
-  type DeliverableView,
-  type FailureView,
-  type RunDetailView,
+import { blindCandidateId } from "../execution-orchestration/run/blinding";
+import type {
+  CostStatus,
+  DeliverableView,
+  FailureView,
+  RunDetailView,
 } from "../execution-orchestration/run/postgres-run-store";
 import { type ArtifactStore, sha256OfBytes } from "./artifact-store";
 
 const utf8 = (text: string): Uint8Array => new TextEncoder().encode(text);
+
+type TraceRecordType = "model_call" | "tool_call" | "resource_record";
 
 export interface ArtifactPointer {
   readonly sha256: string;
@@ -88,6 +91,14 @@ export interface RunEvidenceManifest {
       readonly deliverables: readonly DeliverableRef[];
     };
   };
+  readonly cost: {
+    readonly status: CostStatus;
+    readonly price_snapshot: {
+      readonly price_snapshot_id: string;
+      readonly version: string;
+      readonly content_hash: string;
+    };
+  };
   readonly attempts: readonly SealedAttempt[];
   readonly deliverables: readonly SealedDeliverable[];
   readonly events: ArtifactPointer & {
@@ -98,7 +109,7 @@ export interface RunEvidenceManifest {
     readonly count: number;
     readonly entries: readonly {
       readonly index: number;
-      readonly record_type: string;
+      readonly record_type: TraceRecordType;
       readonly attempt_id: string | null;
       readonly sha256: string;
     }[];
@@ -114,8 +125,34 @@ export interface SealRecord {
   readonly sealed_at: string;
 }
 
+export type VerificationIssueCode =
+  | "ARTIFACT_MISSING"
+  | "ARTIFACT_HASH_MISMATCH"
+  | "MANIFEST_INVALID"
+  | "RUN_MISMATCH"
+  | "DISCLOSURE_LEVEL_MISMATCH"
+  | "MANIFEST_HASH_MISMATCH"
+  | "PRICE_SNAPSHOT_MISMATCH"
+  | "SEAL_POINTER_MISMATCH"
+  | "RUN_IDENTITY_MISMATCH"
+  | "RUN_STATUS_MISMATCH"
+  | "ATTEMPT_SET_MISMATCH"
+  | "ATTEMPT_STATE_MISMATCH"
+  | "DELIVERABLE_SET_MISMATCH"
+  | "CALL_SET_MISMATCH"
+  | "EVENT_COUNT_MISMATCH"
+  | "EVENT_MISSING"
+  | "EVENT_HASH_MISMATCH"
+  | "EVENT_MISMATCH"
+  | "EVENT_UNEXPECTED"
+  | "SEAL_EVENT_MISSING"
+  | "TRACE_COUNT_MISMATCH"
+  | "TRACE_ENTRY_MISMATCH"
+  | "TRACE_REFERENCE_MISMATCH"
+  | "DELIVERABLE_REFERENCE_MISMATCH";
+
 export interface VerificationIssue {
-  readonly code: string;
+  readonly code: VerificationIssueCode;
   readonly target: string;
   readonly message: string;
   readonly deliverable_id?: string;
@@ -137,7 +174,7 @@ export async function buildRunEvidence(input: {
   readonly disclosureLevel: EvaluationManifest["disclosure_level"];
   readonly sealedAt: string;
   readonly store: ArtifactStore;
-}): Promise<{ manifest: RunEvidenceManifest; manifestBytes: Uint8Array; manifestSha256: string }> {
+}): Promise<{ manifest: RunEvidenceManifest; manifestSha256: string }> {
   const { detail, store } = input;
   const deliverables: SealedDeliverable[] = [];
   const deliverablesByAttempt = new Map<string, DeliverableRef[]>();
@@ -161,11 +198,15 @@ export async function buildRunEvidence(input: {
   const traceLines: string[] = [];
   const traceEntries: {
     index: number;
-    record_type: string;
+    record_type: TraceRecordType;
     attempt_id: string | null;
     sha256: string;
   }[] = [];
-  const pushTrace = (attemptId: string | null, recordType: string, record: object): string => {
+  const pushTrace = (
+    attemptId: string | null,
+    recordType: TraceRecordType,
+    record: object,
+  ): string => {
     const line = canonicalJson(record);
     const hash = sha256OfBytes(utf8(line));
     traceEntries.push({
@@ -180,6 +221,10 @@ export async function buildRunEvidence(input: {
 
   const attempts: SealedAttempt[] = [];
   for (const attempt of detail.attempts) {
+    const executionStatus = attempt.execution_status;
+    if (executionStatus === "running") {
+      throw new EvidenceSealError(`attempt ${attempt.attempt_id} is still running`);
+    }
     const modelCalls: { model_call_id: string; turn_number: number; sha256: string }[] = [];
     const toolCalls: { tool_call_id: string; sequence: number; sha256: string }[] = [];
     let resources: { sha256: string } | null = null;
@@ -241,7 +286,7 @@ export async function buildRunEvidence(input: {
     attempts.push({
       attempt_id: attempt.attempt_id,
       attempt_number: attempt.attempt_number,
-      execution_status: attempt.execution_status as "succeeded" | "failed",
+      execution_status: executionStatus,
       stop_reason: attempt.stop_reason,
       failure: attempt.failure,
       started_at: attempt.started_at,
@@ -254,9 +299,7 @@ export async function buildRunEvidence(input: {
     });
   }
 
-  const traceBytes = jsonlBytes(traceLines);
-  const traceInfo = await store.put(traceBytes);
-
+  const traceInfo = await store.put(jsonlBytes(traceLines));
   const eventLines = detail.events.map((event) => canonicalJson(event));
   const eventEntries = detail.events.map((event, index) => ({
     sequence: event.sequence,
@@ -288,6 +331,10 @@ export async function buildRunEvidence(input: {
         })),
       },
     },
+    cost: {
+      status: detail.run.cost_status,
+      price_snapshot: detail.run.price_snapshot,
+    },
     attempts,
     deliverables,
     events: { ...eventsInfo, count: eventLines.length, entries: eventEntries },
@@ -296,7 +343,7 @@ export async function buildRunEvidence(input: {
 
   const manifestBytes = utf8(canonicalJson(manifest));
   const stored = await store.put(manifestBytes);
-  return { manifest, manifestBytes, manifestSha256: stored.sha256 };
+  return { manifest, manifestSha256: stored.sha256 };
 }
 
 export async function verifyRunEvidence(input: {
@@ -305,6 +352,7 @@ export async function verifyRunEvidence(input: {
   readonly manifestBytes: Uint8Array | undefined;
   readonly disclosureLevel: EvaluationManifest["disclosure_level"] | undefined;
   readonly manifestContentHash: string | undefined;
+  readonly priceSnapshotContentHash: string | undefined;
   readonly store: ArtifactStore;
 }): Promise<VerificationIssue[]> {
   const { detail, seal, store } = input;
@@ -377,6 +425,28 @@ export async function verifyRunEvidence(input: {
       message: `evaluation manifest content hash ${manifest.manifest.content_hash} differs from registered ${input.manifestContentHash}`,
     });
   }
+  if (
+    input.priceSnapshotContentHash !== undefined &&
+    manifest.cost.price_snapshot.content_hash !== input.priceSnapshotContentHash
+  ) {
+    issues.push({
+      code: "PRICE_SNAPSHOT_MISMATCH",
+      target: "cost.price_snapshot",
+      message: `sealed price snapshot ${manifest.cost.price_snapshot.content_hash} differs from frozen manifest ${input.priceSnapshotContentHash}`,
+    });
+  }
+  if (
+    seal.schema_version !== 1 ||
+    seal.events_sha256 !== manifest.events.sha256 ||
+    seal.trace_sha256 !== manifest.trace.sha256 ||
+    seal.sealed_at !== manifest.sealed_at
+  ) {
+    issues.push({
+      code: "SEAL_POINTER_MISMATCH",
+      target: "run_evidence_seals",
+      message: "database seal row pointers or timestamp do not match the sealed manifest",
+    });
+  }
 
   const expectedBlinded = blindCandidateId(
     detail.run.manifest.content_hash,
@@ -407,21 +477,91 @@ export async function verifyRunEvidence(input: {
     });
   }
 
-  const dbAttempts = detail.attempts.map((attempt) => attempt.attempt_id).sort();
-  const manifestAttemptIds = manifest.attempts.map((attempt) => attempt.attempt_id).sort();
-  if (canonicalJson(dbAttempts) !== canonicalJson(manifestAttemptIds)) {
-    issues.push({
-      code: "ATTEMPT_SET_MISMATCH",
-      target: "attempts",
-      message: `sealed attempts [${manifestAttemptIds.join(", ")}] differ from run attempts [${dbAttempts.join(", ")}]`,
-    });
-  }
-
-  await verifyEvents(input.detail, manifest, seal.manifest_sha256, store, issues);
+  verifyDatabaseMirrors(detail, manifest, issues);
+  await verifyEvents(detail, manifest, seal.manifest_sha256, store, issues);
   await verifyTrace(manifest, store, issues);
   await verifyDeliverables(manifest, store, issues);
 
   return issues;
+}
+
+function verifyDatabaseMirrors(
+  detail: RunDetailView,
+  manifest: RunEvidenceManifest,
+  issues: VerificationIssue[],
+): void {
+  const dbAttemptsById = new Map(detail.attempts.map((attempt) => [attempt.attempt_id, attempt]));
+  const dbAttemptIds = [...dbAttemptsById.keys()].sort();
+  const manifestAttemptIds = manifest.attempts.map((attempt) => attempt.attempt_id).sort();
+  if (canonicalJson(dbAttemptIds) !== canonicalJson(manifestAttemptIds)) {
+    issues.push({
+      code: "ATTEMPT_SET_MISMATCH",
+      target: "attempts",
+      message: `sealed attempts [${manifestAttemptIds.join(", ")}] differ from run attempts [${dbAttemptIds.join(", ")}]`,
+    });
+  }
+
+  for (const attempt of manifest.attempts) {
+    const dbAttempt = dbAttemptsById.get(attempt.attempt_id);
+    if (dbAttempt === undefined) continue;
+    if (
+      dbAttempt.execution_status !== attempt.execution_status ||
+      dbAttempt.stop_reason !== attempt.stop_reason
+    ) {
+      issues.push({
+        code: "ATTEMPT_STATE_MISMATCH",
+        target: attempt.attempt_id,
+        message: `attempt ${attempt.attempt_id} database state (${dbAttempt.execution_status}/${dbAttempt.stop_reason}) differs from sealed state (${attempt.execution_status}/${attempt.stop_reason})`,
+      });
+    }
+    const dbModelIds = dbAttempt.model_calls
+      .map((call) => call.model_call_id)
+      .sort()
+      .join(",");
+    const manifestModelIds = attempt.model_calls
+      .map((call) => call.model_call_id)
+      .sort()
+      .join(",");
+    const dbToolIds = dbAttempt.tool_calls
+      .map((call) => call.tool_call_id)
+      .sort()
+      .join(",");
+    const manifestToolIds = attempt.tool_calls
+      .map((call) => call.tool_call_id)
+      .sort()
+      .join(",");
+    if (dbModelIds !== manifestModelIds || dbToolIds !== manifestToolIds) {
+      issues.push({
+        code: "CALL_SET_MISMATCH",
+        target: attempt.attempt_id,
+        message: `attempt ${attempt.attempt_id} database model/tool call sets differ from sealed manifest`,
+      });
+    }
+  }
+
+  const dbDeliverableRefs = detail.attempts
+    .flatMap((attempt) =>
+      attempt.deliverables.map((item) => ({
+        deliverable_id: item.deliverable_id,
+        attempt_id: item.attempt_id,
+        sha256: item.content_sha256,
+      })),
+    )
+    .sort((a, b) => a.deliverable_id.localeCompare(b.deliverable_id));
+  const sealedDeliverableRefs = manifest.deliverables
+    .map((item) => ({
+      deliverable_id: item.deliverable_id,
+      attempt_id: item.attempt_id,
+      sha256: item.content.sha256,
+    }))
+    .sort((a, b) => a.deliverable_id.localeCompare(b.deliverable_id));
+  if (canonicalJson(dbDeliverableRefs) !== canonicalJson(sealedDeliverableRefs)) {
+    issues.push({
+      code: "DELIVERABLE_SET_MISMATCH",
+      target: "deliverables",
+      message: "database deliverable set does not match sealed manifest deliverables",
+    });
+  }
 }
 
 async function verifyEvents(
@@ -431,57 +571,17 @@ async function verifyEvents(
   store: ArtifactStore,
   issues: VerificationIssue[],
 ): Promise<void> {
-  const bytes = await store.get(manifest.events.sha256);
-  if (bytes === undefined) {
-    issues.push({
-      code: "ARTIFACT_MISSING",
-      target: "events",
-      message: `events artifact ${manifest.events.sha256} is missing from artifact store`,
-    });
-  } else {
-    const actual = sha256OfBytes(bytes);
-    if (actual !== manifest.events.sha256 || bytes.byteLength !== manifest.events.size_bytes) {
-      issues.push({
-        code: "ARTIFACT_HASH_MISMATCH",
-        target: "events",
-        expected_sha256: manifest.events.sha256,
-        actual_sha256: actual,
-        message: `events artifact hash ${actual} does not match sealed ${manifest.events.sha256}`,
-      });
-    } else {
-      const lines = parseJsonlLines(bytes);
-      if (
-        lines.length !== manifest.events.count ||
-        lines.length !== manifest.events.entries.length
-      ) {
-        issues.push({
-          code: "EVENT_COUNT_MISMATCH",
-          target: "events",
-          message: `events artifact has ${lines.length} lines, manifest declares ${manifest.events.count}`,
-        });
-      }
-      for (let index = 0; index < manifest.events.entries.length; index += 1) {
-        const entry = manifest.events.entries[index]!;
-        const line = lines[index];
-        if (line === undefined) {
-          issues.push({
-            code: "EVENT_MISSING",
-            target: "events",
-            sequence: entry.sequence,
-            message: `event sequence ${entry.sequence} is missing from sealed events artifact`,
-          });
-          continue;
-        }
-        if (sha256OfBytes(utf8(line)) !== entry.sha256) {
-          issues.push({
-            code: "EVENT_HASH_MISMATCH",
-            target: "events",
-            sequence: entry.sequence,
-            message: `event at sequence ${entry.sequence} hash does not match manifest entry`,
-          });
-        }
-      }
-    }
+  const bytes = await fetchVerifiedArtifact(store, manifest.events, "events", issues);
+  if (bytes !== undefined) {
+    verifyJsonlLines(
+      bytes,
+      manifest.events.count,
+      manifest.events.entries,
+      "events",
+      "EVENT_COUNT_MISMATCH",
+      "EVENT_HASH_MISMATCH",
+      issues,
+    );
   }
 
   const dbBySequence = new Map(detail.events.map((event) => [event.sequence, event]));
@@ -544,49 +644,25 @@ async function verifyTrace(
   store: ArtifactStore,
   issues: VerificationIssue[],
 ): Promise<void> {
-  const bytes = await store.get(manifest.trace.sha256);
-  if (bytes === undefined) {
-    issues.push({
-      code: "ARTIFACT_MISSING",
-      target: "trace",
-      message: `trace artifact ${manifest.trace.sha256} is missing from artifact store`,
-    });
-    return;
-  }
-  const actual = sha256OfBytes(bytes);
-  if (actual !== manifest.trace.sha256 || bytes.byteLength !== manifest.trace.size_bytes) {
-    issues.push({
-      code: "ARTIFACT_HASH_MISMATCH",
-      target: "trace",
-      expected_sha256: manifest.trace.sha256,
-      actual_sha256: actual,
-      message: `trace artifact hash ${actual} does not match sealed ${manifest.trace.sha256}`,
-    });
-    return;
-  }
+  const bytes = await fetchVerifiedArtifact(store, manifest.trace, "trace", issues);
+  if (bytes === undefined) return;
 
-  const lines = parseJsonlLines(bytes);
-  if (lines.length !== manifest.trace.count || lines.length !== manifest.trace.entries.length) {
-    issues.push({
-      code: "TRACE_COUNT_MISMATCH",
-      target: "trace",
-      message: `trace artifact has ${lines.length} lines, manifest declares ${manifest.trace.count}`,
-    });
-  }
+  const lines = verifyJsonlLines(
+    bytes,
+    manifest.trace.count,
+    manifest.trace.entries,
+    "trace",
+    "TRACE_COUNT_MISMATCH",
+    "TRACE_ENTRY_MISMATCH",
+    issues,
+  );
 
   const byHash = new Map<string, Record<string, unknown>>();
   const referencedHashes = new Set<string>();
   for (let index = 0; index < manifest.trace.entries.length; index += 1) {
     const entry = manifest.trace.entries[index]!;
     const line = lines[index];
-    if (line === undefined || sha256OfBytes(utf8(line)) !== entry.sha256) {
-      issues.push({
-        code: "TRACE_ENTRY_MISMATCH",
-        target: "trace",
-        message: `trace entry ${entry.index} (${entry.record_type}) missing or hash mismatch`,
-      });
-      continue;
-    }
+    if (line === undefined) continue;
     try {
       const record = JSON.parse(line) as Record<string, unknown>;
       byHash.set(entry.sha256, record);
@@ -666,22 +742,12 @@ async function verifyToolArtifacts(
       });
       continue;
     }
-    const bytes = await store.get(item.sha256);
-    if (bytes === undefined) {
-      issues.push({
-        code: "ARTIFACT_MISSING",
-        target: `tool_artifact:${toolCallId}`,
-        message: `tool artifact ${String(item.name)} (${item.sha256}) for ${toolCallId} is missing`,
-      });
-    } else if (sha256OfBytes(bytes) !== item.sha256 || bytes.byteLength !== item.size_bytes) {
-      issues.push({
-        code: "ARTIFACT_HASH_MISMATCH",
-        target: `tool_artifact:${toolCallId}`,
-        expected_sha256: item.sha256,
-        actual_sha256: sha256OfBytes(bytes),
-        message: `tool artifact ${String(item.name)} for ${toolCallId} does not match its sealed hash`,
-      });
-    }
+    await fetchVerifiedArtifact(
+      store,
+      { sha256: item.sha256, size_bytes: item.size_bytes },
+      `tool_artifact:${toolCallId}`,
+      issues,
+    );
   }
 }
 
@@ -692,30 +758,13 @@ async function verifyDeliverables(
 ): Promise<void> {
   const byId = new Map(manifest.deliverables.map((item) => [item.deliverable_id, item]));
   for (const deliverable of manifest.deliverables) {
-    const bytes = await store.get(deliverable.content.sha256);
-    if (bytes === undefined) {
-      issues.push({
-        code: "ARTIFACT_MISSING",
-        target: "deliverable",
-        deliverable_id: deliverable.deliverable_id,
-        message: `deliverable ${deliverable.name} (${deliverable.deliverable_id}) artifact ${deliverable.content.sha256} is missing`,
-      });
-    } else {
-      const actual = sha256OfBytes(bytes);
-      if (
-        actual !== deliverable.content.sha256 ||
-        bytes.byteLength !== deliverable.content.size_bytes
-      ) {
-        issues.push({
-          code: "ARTIFACT_HASH_MISMATCH",
-          target: "deliverable",
-          deliverable_id: deliverable.deliverable_id,
-          expected_sha256: deliverable.content.sha256,
-          actual_sha256: actual,
-          message: `deliverable ${deliverable.name} (${deliverable.deliverable_id}) bytes do not match sealed hash ${deliverable.content.sha256}`,
-        });
-      }
-    }
+    await fetchVerifiedArtifact(
+      store,
+      deliverable.content,
+      "deliverable",
+      issues,
+      deliverable.deliverable_id,
+    );
   }
 
   const scoringRefs = manifest.scoring.input.deliverables;
@@ -758,6 +807,71 @@ async function verifyDeliverables(
       }
     }
   }
+}
+
+async function fetchVerifiedArtifact(
+  store: ArtifactStore,
+  pointer: ArtifactPointer,
+  target: string,
+  issues: VerificationIssue[],
+  deliverableId?: string,
+): Promise<Uint8Array | undefined> {
+  const extra = deliverableId === undefined ? {} : { deliverable_id: deliverableId };
+  const bytes = await store.get(pointer.sha256);
+  if (bytes === undefined) {
+    issues.push({
+      code: "ARTIFACT_MISSING",
+      target,
+      ...extra,
+      message: `${target} artifact ${pointer.sha256} is missing from artifact store`,
+    });
+    return undefined;
+  }
+  const actual = sha256OfBytes(bytes);
+  if (actual !== pointer.sha256 || bytes.byteLength !== pointer.size_bytes) {
+    issues.push({
+      code: "ARTIFACT_HASH_MISMATCH",
+      target,
+      ...extra,
+      expected_sha256: pointer.sha256,
+      actual_sha256: actual,
+      message: `${target} artifact bytes hash to ${actual}, expected ${pointer.sha256}`,
+    });
+    return undefined;
+  }
+  return bytes;
+}
+
+function verifyJsonlLines(
+  bytes: Uint8Array,
+  expectedCount: number,
+  entries: readonly { readonly sequence?: number; readonly sha256: string }[],
+  target: string,
+  countCode: VerificationIssueCode,
+  entryCode: VerificationIssueCode,
+  issues: VerificationIssue[],
+): string[] {
+  const lines = parseJsonlLines(bytes);
+  if (lines.length !== expectedCount || lines.length !== entries.length) {
+    issues.push({
+      code: countCode,
+      target,
+      message: `${target} artifact has ${lines.length} lines, manifest declares ${expectedCount}`,
+    });
+  }
+  for (let index = 0; index < entries.length; index += 1) {
+    const entry = entries[index]!;
+    const line = lines[index];
+    if (line === undefined || sha256OfBytes(utf8(line)) !== entry.sha256) {
+      issues.push({
+        code: entryCode,
+        target,
+        ...(entry.sequence === undefined ? {} : { sequence: entry.sequence }),
+        message: `${target} line ${index} missing or hash mismatch against manifest entry`,
+      });
+    }
+  }
+  return lines;
 }
 
 function sameDeliverableRefs(a: readonly DeliverableRef[], b: readonly DeliverableRef[]): boolean {

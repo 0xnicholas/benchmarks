@@ -6,6 +6,7 @@ import { PostgresEvidenceSealStore } from "../evidence-storage/postgres-evidence
 import {
   EvidenceSealError,
   type RunEvidenceManifest,
+  type SealRecord,
   buildRunEvidence,
   verifyRunEvidence,
 } from "../evidence-storage/run-evidence";
@@ -53,20 +54,7 @@ export async function sealRunEvidence(
       const sealStore = new PostgresEvidenceSealStore(sql);
       const existing = await sealStore.find(runId);
       if (existing !== undefined) {
-        return ok(
-          "evidence.seal",
-          [
-            `already sealed run ${runId} (${detail.run.public_code}) · manifest ${existing.manifest_sha256}`,
-            "  sealed evidence is immutable; existing manifest and artifacts were left untouched",
-          ],
-          {
-            status: "already_sealed",
-            run_id: runId,
-            manifest_sha256: existing.manifest_sha256,
-            sealed_at: existing.sealed_at,
-            manifest: await loadManifestFromStore(artifactStore, existing.manifest_sha256),
-          },
-        );
+        return alreadySealedResult(runId, detail.run.public_code, existing, artifactStore);
       }
 
       if (detail.run.execution_status === "running" || detail.run.finished_at === null) {
@@ -110,17 +98,7 @@ export async function sealRunEvidence(
           sealed_at: sealedAt,
         });
         if (!outcome.inserted) {
-          return ok(
-            "evidence.seal",
-            [`already sealed run ${runId} · manifest ${outcome.record.manifest_sha256}`],
-            {
-              status: "already_sealed",
-              run_id: runId,
-              manifest_sha256: outcome.record.manifest_sha256,
-              sealed_at: outcome.record.sealed_at,
-              manifest: await loadManifestFromStore(artifactStore, outcome.record.manifest_sha256),
-            },
-          );
+          return alreadySealedResult(runId, detail.run.public_code, outcome.record, artifactStore);
         }
 
         return ok(
@@ -189,6 +167,7 @@ export async function verifyRunEvidenceCommand(
       manifestBytes,
       disclosureLevel: registered?.identity.disclosure_level,
       manifestContentHash: registered?.identity.content_hash,
+      priceSnapshotContentHash: registered?.document.price_snapshot.content_hash,
       store,
     });
 
@@ -223,6 +202,28 @@ export async function verifyRunEvidenceCommand(
       },
     );
   });
+}
+
+async function alreadySealedResult(
+  runId: string,
+  publicCode: string,
+  record: SealRecord,
+  artifactStore: LocalArtifactStore,
+): Promise<ControlPlaneResult<SealEvidenceData>> {
+  return ok(
+    "evidence.seal",
+    [
+      `already sealed run ${runId} (${publicCode}) · manifest ${record.manifest_sha256}`,
+      "  sealed evidence is immutable; existing manifest and artifacts were left untouched",
+    ],
+    {
+      status: "already_sealed",
+      run_id: runId,
+      manifest_sha256: record.manifest_sha256,
+      sealed_at: record.sealed_at,
+      manifest: await loadManifestFromStore(artifactStore, record.manifest_sha256),
+    },
+  );
 }
 
 async function loadManifestFromStore(
