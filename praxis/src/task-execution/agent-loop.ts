@@ -1,6 +1,8 @@
 // Loop lifecycle mechanics adapted from tokencamp-benchmarks@6c83789f2f7378dd94eaa47b6c3057c9929fea80
-// (src/core/agent/loop.ts: turn budget and closing every attempt scope on transport failure).
-// Task policy, context policy, budgets and statuses are Praxis-specific and come from the manifest.
+// (src/core/agent/loop.ts: turn budget, sequential tool calls with results fed back in order as tool
+// messages, and closing every attempt scope on transport failure).
+// Task policy, context policy, tool permissions, budgets and statuses are Praxis-specific and come
+// from the manifest.
 
 import type { AttemptBudget, ContextPolicy } from "../evaluation-definition/manifest/types";
 import {
@@ -10,6 +12,7 @@ import {
   type ModelResponse,
   type TransportFailureClass,
 } from "./model-adapter";
+import type { ToolExecutionRecord, ToolGateway } from "./tool-gateway";
 
 export interface LoopFailure {
   readonly kind: "transport_error" | "budget_exhausted" | "context_overflow" | "adapter_error";
@@ -47,15 +50,18 @@ export interface AgentLoopInput {
   readonly context_policy: ContextPolicy;
   readonly budget: AttemptBudget;
   readonly adapter: ModelAdapter;
-  readonly on_model_call: (record: LoopModelCallRecord) => Promise<void>;
+  readonly tool_gateway?: ToolGateway;
+  readonly on_model_call: (record: LoopModelCallRecord) => Promise<string>;
+  readonly on_tool_call?: (record: ToolExecutionRecord) => Promise<void>;
 }
 
 export async function runCommonAgentLoop(input: AgentLoopInput): Promise<AgentLoopOutcome> {
   const working: ModelMessage[] = [{ role: "user", content: input.task_prompt }];
   let billedTokens = 0;
+  let toolCallsUsed = 0;
   let budgetStop: string | null = null;
 
-  for (let turn = 1; turn <= input.budget.max_model_turns; turn += 1) {
+  turnLoop: for (let turn = 1; turn <= input.budget.max_model_turns; turn += 1) {
     if (billedTokens >= input.budget.max_billed_tokens) {
       budgetStop = "max_billed_tokens";
       break;
@@ -77,6 +83,9 @@ export async function runCommonAgentLoop(input: AgentLoopInput): Promise<AgentLo
       response = await input.adapter.complete({
         model_id: input.model_id,
         messages: prepared.messages,
+        ...(input.tool_gateway !== undefined && input.tool_gateway.tools.length > 0
+          ? { tools: input.tool_gateway.tools }
+          : {}),
       });
     } catch (error) {
       if (error instanceof ModelTransportError) {
@@ -111,14 +120,65 @@ export async function runCommonAgentLoop(input: AgentLoopInput): Promise<AgentLo
       };
     }
 
-    await input.on_model_call({
+    const modelCallId = await input.on_model_call({
       turn_number: turn,
       request_messages: prepared.messages,
       response,
       error: null,
     });
     billedTokens += response.usage.input_tokens + response.usage.output_tokens;
-    working.push({ role: "assistant", content: response.content });
+
+    const requestedTools = response.tool_calls ?? [];
+    if (requestedTools.length > 0 && input.tool_gateway === undefined) {
+      return {
+        status: "failed",
+        stop_reason: "adapter_error",
+        failure: {
+          kind: "adapter_error",
+          message: "model requested tool calls but no ToolGateway is configured for the attempt",
+        },
+      };
+    }
+
+    const assistantToolCalls = requestedTools.map((call) => ({
+      id: call.id,
+      name: call.name,
+      arguments: structuredClone(call.arguments),
+      ...(call.version !== undefined ? { version: call.version } : {}),
+    }));
+    working.push({
+      role: "assistant",
+      content: response.content,
+      ...(assistantToolCalls.length > 0 ? { tool_calls: assistantToolCalls } : {}),
+    });
+
+    for (const call of requestedTools) {
+      if (toolCallsUsed >= input.budget.max_tool_calls) {
+        budgetStop = "max_tool_calls";
+        break turnLoop;
+      }
+      toolCallsUsed += 1;
+      const outcome = await input.tool_gateway!.execute({
+        tool_call_id: call.id,
+        name: call.name,
+        arguments: call.arguments,
+        turn_number: turn,
+        model_call_id: modelCallId,
+        ...(call.version !== undefined ? { version: call.version } : {}),
+        ...(call.fault !== undefined ? { fault: call.fault } : {}),
+      });
+      await input.on_tool_call?.(outcome);
+      working.push({
+        role: "tool",
+        tool_call_id: outcome.tool_call_id,
+        name: outcome.name,
+        content:
+          outcome.status === "succeeded"
+            ? JSON.stringify({ ok: true, output: outcome.output })
+            : JSON.stringify({ ok: false, error: outcome.error }),
+      });
+    }
+
     if (response.final) {
       return { status: "succeeded", stop_reason: "model_stopped", failure: null };
     }
@@ -139,7 +199,7 @@ function prepareContext(
   messages: readonly ModelMessage[],
   policy: ContextPolicy,
 ): { messages: readonly ModelMessage[] } | { overflow: true } {
-  const copy = messages.map((message) => ({ ...message }));
+  const copy = messages.map((message) => structuredClone(message));
   if (estimateTokens(copy) <= policy.max_input_tokens) {
     return { messages: copy };
   }
@@ -147,11 +207,35 @@ function prepareContext(
     return { overflow: true };
   }
   while (copy.length > 1 && estimateTokens(copy) > policy.max_input_tokens) {
-    copy.splice(1, 1);
+    copy.splice(1, dropGroupLength(copy, 1));
   }
   return estimateTokens(copy) <= policy.max_input_tokens ? { messages: copy } : { overflow: true };
 }
 
+function dropGroupLength(messages: readonly ModelMessage[], index: number): number {
+  const head = messages[index]!;
+  if (head.role === "assistant" && head.tool_calls !== undefined && head.tool_calls.length > 0) {
+    let end = index + 1;
+    while (end < messages.length && messages[end]!.role === "tool") end += 1;
+    return end - index;
+  }
+  if (head.role === "tool") {
+    let end = index;
+    while (end < messages.length && messages[end]!.role === "tool") end += 1;
+    return end - index;
+  }
+  return 1;
+}
+
 function estimateTokens(messages: readonly ModelMessage[]): number {
-  return messages.reduce((total, message) => total + Math.ceil(message.content.length / 4), 0);
+  return messages.reduce(
+    (total, message) =>
+      total +
+      Math.ceil(
+        (message.content.length +
+          (message.tool_calls === undefined ? 0 : JSON.stringify(message.tool_calls).length)) /
+          4,
+      ),
+    0,
+  );
 }

@@ -42,6 +42,7 @@ export class FakeCandidateAdapter implements ModelAdapter {
     const wireRequest: ModelRequest = {
       model_id: this.#config.model_id,
       messages: request.messages.map((message) => ({ ...message })),
+      ...(request.tools !== undefined ? { tools: request.tools } : {}),
     };
     return this.#model.complete(wireRequest);
   }

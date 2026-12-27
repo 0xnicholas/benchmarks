@@ -127,6 +127,46 @@ runModelAdapterContract("FakeCandidateAdapter", (script) => {
   return { adapter: candidate };
 });
 
+describe("ModelAdapter preset tool calls", () => {
+  test("normalizes preset tool calls with stable ids, versions and non-final default", async () => {
+    const toolScript: FakeScript = {
+      schema_version: 1,
+      steps: [
+        {
+          type: "response",
+          content: "Requesting two tools",
+          usage: { input_tokens: 30, output_tokens: 12 },
+          tool_calls: [
+            { id: "tc-custom", name: "read_file", arguments: { path: "a.md" } },
+            { name: "list_files", version: "1.0.0", arguments: {} },
+          ],
+        },
+      ],
+    };
+    const adapter = new FakeCandidateAdapter(
+      {
+        kind: "fake",
+        candidate_id: "fake-candidate-alpha",
+        model_id: "fake-model-alpha",
+        adapter_version: "1.0.0",
+        version_fingerprint: "fp@1",
+      },
+      toolScript,
+    );
+    const result = await adapter.complete(request);
+    expect(result.final).toBe(false);
+    expect(result.tool_calls).toEqual([
+      { id: "tc-custom", name: "read_file", arguments: { path: "a.md" } },
+      {
+        id: "fake_tc_1_2",
+        name: "list_files",
+        version: "1.0.0",
+        arguments: {},
+      },
+    ]);
+  });
+});
+
 describe("CandidateAdapter boundary", () => {
   test("rejects candidate-specific budgets, prompts or task policy in adapter configuration", () => {
     const base: CandidateAdapterConfig = {

@@ -28,6 +28,7 @@ export interface World extends ComponentBase {
   readonly world_id: string;
   readonly version: string;
   readonly snapshot_hash: string;
+  readonly snapshot_ref?: string;
   readonly description?: string;
 }
 
@@ -73,10 +74,16 @@ export interface ContextPolicy {
   readonly max_input_tokens: number;
 }
 
+export interface AllowedToolReference {
+  readonly name: string;
+  readonly version: string;
+}
+
 export interface CommonTaskConfig extends ComponentBase {
   readonly common_config_id: string;
   readonly version: string;
   readonly context_policy?: ContextPolicy;
+  readonly tools?: readonly AllowedToolReference[];
   readonly budget: AttemptBudget;
   readonly timeouts: CallTimeouts;
   readonly retry_policy: RetryPolicy;

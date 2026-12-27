@@ -20,6 +20,8 @@ export type ErrorCode =
   | "MISSING_EXECUTION_INPUT"
   | "RUN_IN_PROGRESS"
   | "UNSUPPORTED_ADAPTER"
+  | "WORLD_SNAPSHOT_UNAVAILABLE"
+  | "WORLD_SNAPSHOT_HASH_MISMATCH"
   | "STORAGE_ERROR";
 
 export interface OkResult<T> {
@@ -68,7 +70,7 @@ Usage:
   praxis plan preview <manifest_id> --version <version>    Preview the deterministic run plan of a registered manifest
   praxis run start <manifest_id> --version <version> --run-id <planned_run_id> [--script <fake-script.json>]
                                                           Start one planned fake-adapter run and execute Attempt 1
-  praxis run show <run_id>                                Show a run record, attempts and ordered run events
+  praxis run show <run_id>                                Show a run record, attempts, tool calls, sandbox outcomes, deliverables and ordered run events
   praxis db migrate                                       Apply pending database migrations
 
 Options:
