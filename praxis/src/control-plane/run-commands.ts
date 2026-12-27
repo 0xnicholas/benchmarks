@@ -1,8 +1,8 @@
 import { PostgresManifestRegistry } from "../evaluation-definition/manifest/postgres-registry";
 import { validateManifest } from "../evaluation-definition/manifest/validate";
-import { computeContentHash } from "../evaluation-definition/manifest/content-hash";
 import { buildRunPlan } from "../execution-orchestration/plan/run-plan";
 import {
+  blindCandidateId,
   derivedId,
   PostgresRunStore,
   type RunDetailView,
@@ -388,15 +388,6 @@ async function loadFakeScript(
     );
   }
   return validated;
-}
-
-function blindCandidateId(manifestContentHash: string, candidateId: string): string {
-  const digest = computeContentHash({
-    purpose: "candidate-blinding",
-    manifest_content_hash: manifestContentHash,
-    candidate_id: candidateId,
-  }).slice("sha256:".length);
-  return `blind_${digest.slice(0, 24)}`;
 }
 
 function describeRun(detail: RunDetailView): readonly string[] {

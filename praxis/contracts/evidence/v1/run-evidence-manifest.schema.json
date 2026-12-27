@@ -1,0 +1,279 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/0xnicholas/benchmarks/praxis/contracts/evidence/v1/run-evidence-manifest.schema.json",
+  "title": "Praxis RunEvidenceManifest v1",
+  "description": "Immutable run-level evidence manifest sealed after a task run reaches a terminal state, referencing content-addressed events, trajectory records and raw deliverable/artifact bytes by SHA-256.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schema_version",
+    "kind",
+    "run_id",
+    "formality",
+    "notice",
+    "disclosure_level",
+    "public_code",
+    "blinded_candidate_id",
+    "manifest",
+    "plan_id",
+    "sealed_at",
+    "scoring",
+    "attempts",
+    "deliverables",
+    "events",
+    "trace"
+  ],
+  "properties": {
+    "schema_version": { "const": 1 },
+    "kind": { "const": "praxis.run-evidence" },
+    "run_id": { "type": "string", "pattern": "^run_[0-9a-f]{32}$" },
+    "formality": { "enum": ["formal", "informal"] },
+    "notice": { "type": "string", "minLength": 1 },
+    "disclosure_level": { "enum": ["public", "controlled", "internal"] },
+    "public_code": { "type": "string", "minLength": 1 },
+    "blinded_candidate_id": { "type": "string", "pattern": "^blind_[0-9a-f]{24}$" },
+    "manifest": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["manifest_id", "manifest_version", "content_hash"],
+      "properties": {
+        "manifest_id": { "type": "string", "minLength": 1 },
+        "manifest_version": { "type": "string", "minLength": 1 },
+        "content_hash": { "$ref": "#/$defs/contentHash" }
+      }
+    },
+    "plan_id": { "type": "string", "pattern": "^plan_[0-9a-f]{32}$" },
+    "sealed_at": { "type": "string", "minLength": 1 },
+    "scoring": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["status", "input"],
+      "properties": {
+        "status": { "const": "pending" },
+        "input": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["run_id", "events_sha256", "trace_sha256", "deliverables"],
+          "properties": {
+            "run_id": { "type": "string", "pattern": "^run_[0-9a-f]{32}$" },
+            "events_sha256": { "$ref": "#/$defs/contentHash" },
+            "trace_sha256": { "$ref": "#/$defs/contentHash" },
+            "deliverables": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": ["deliverable_id", "sha256"],
+                "properties": {
+                  "deliverable_id": { "type": "string", "pattern": "^del_[0-9a-f]{32}$" },
+                  "sha256": { "$ref": "#/$defs/contentHash" }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "attempts": {
+      "type": "array",
+      "minItems": 1,
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "attempt_id",
+          "attempt_number",
+          "execution_status",
+          "stop_reason",
+          "failure",
+          "started_at",
+          "finished_at",
+          "adapter",
+          "model_calls",
+          "tool_calls",
+          "resources",
+          "deliverables"
+        ],
+        "properties": {
+          "attempt_id": { "type": "string", "pattern": "^attempt_[0-9a-f]{32}$" },
+          "attempt_number": { "type": "integer", "minimum": 1 },
+          "execution_status": { "enum": ["succeeded", "failed"] },
+          "stop_reason": { "type": ["string", "null"] },
+          "failure": { "$ref": "#/$defs/failure" },
+          "started_at": { "type": "string", "minLength": 1 },
+          "finished_at": { "type": ["string", "null"] },
+          "adapter": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "kind",
+              "adapter_version",
+              "expected_version_fingerprint",
+              "reported_version_fingerprint"
+            ],
+            "properties": {
+              "kind": { "type": "string", "minLength": 1 },
+              "adapter_version": { "type": "string", "minLength": 1 },
+              "expected_version_fingerprint": { "type": "string", "minLength": 1 },
+              "reported_version_fingerprint": { "type": ["string", "null"] }
+            }
+          },
+          "model_calls": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": ["model_call_id", "turn_number", "sha256"],
+              "properties": {
+                "model_call_id": { "type": "string", "minLength": 1 },
+                "turn_number": { "type": "integer", "minimum": 1 },
+                "sha256": { "$ref": "#/$defs/contentHash" }
+              }
+            }
+          },
+          "tool_calls": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": ["tool_call_id", "sequence", "sha256"],
+              "properties": {
+                "tool_call_id": { "type": "string", "minLength": 1 },
+                "sequence": { "type": "integer", "minimum": 1 },
+                "sha256": { "$ref": "#/$defs/contentHash" }
+              }
+            }
+          },
+          "resources": {
+            "anyOf": [
+              { "type": "null" },
+              {
+                "type": "object",
+                "additionalProperties": false,
+                "required": ["sha256"],
+                "properties": { "sha256": { "$ref": "#/$defs/contentHash" } }
+              }
+            ]
+          },
+          "deliverables": {
+            "type": "array",
+            "items": { "$ref": "#/$defs/deliverableRef" }
+          }
+        }
+      }
+    },
+    "deliverables": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "deliverable_id",
+          "attempt_id",
+          "name",
+          "media_type",
+          "source",
+          "source_path",
+          "formality",
+          "notice",
+          "content"
+        ],
+        "properties": {
+          "deliverable_id": { "type": "string", "pattern": "^del_[0-9a-f]{32}$" },
+          "attempt_id": { "type": "string", "pattern": "^attempt_[0-9a-f]{32}$" },
+          "name": { "type": "string", "minLength": 1 },
+          "media_type": { "type": "string", "minLength": 1 },
+          "source": { "enum": ["model_response", "sandbox"] },
+          "source_path": { "type": ["string", "null"] },
+          "formality": { "const": "informal" },
+          "notice": { "type": "string", "minLength": 1 },
+          "content": { "$ref": "#/$defs/artifactPointer" }
+        }
+      }
+    },
+    "events": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["sha256", "size_bytes", "count", "entries"],
+      "properties": {
+        "sha256": { "$ref": "#/$defs/contentHash" },
+        "size_bytes": { "type": "integer", "minimum": 0 },
+        "count": { "type": "integer", "minimum": 0 },
+        "entries": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["sequence", "sha256"],
+            "properties": {
+              "sequence": { "type": "integer", "minimum": 1 },
+              "sha256": { "$ref": "#/$defs/contentHash" }
+            }
+          }
+        }
+      }
+    },
+    "trace": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["sha256", "size_bytes", "count", "entries"],
+      "properties": {
+        "sha256": { "$ref": "#/$defs/contentHash" },
+        "size_bytes": { "type": "integer", "minimum": 0 },
+        "count": { "type": "integer", "minimum": 0 },
+        "entries": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["index", "record_type", "attempt_id", "sha256"],
+            "properties": {
+              "index": { "type": "integer", "minimum": 0 },
+              "record_type": { "enum": ["model_call", "tool_call", "resource_record"] },
+              "attempt_id": { "type": ["string", "null"] },
+              "sha256": { "$ref": "#/$defs/contentHash" }
+            }
+          }
+        }
+      }
+    }
+  },
+  "$defs": {
+    "contentHash": { "type": "string", "pattern": "^sha256:[0-9a-f]{64}$" },
+    "artifactPointer": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["sha256", "size_bytes"],
+      "properties": {
+        "sha256": { "$ref": "#/$defs/contentHash" },
+        "size_bytes": { "type": "integer", "minimum": 0 }
+      }
+    },
+    "deliverableRef": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["deliverable_id", "sha256"],
+      "properties": {
+        "deliverable_id": { "type": "string", "pattern": "^del_[0-9a-f]{32}$" },
+        "sha256": { "$ref": "#/$defs/contentHash" }
+      }
+    },
+    "failure": {
+      "anyOf": [
+        { "type": "null" },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["kind", "message"],
+          "properties": {
+            "kind": { "type": "string" },
+            "message": { "type": "string" },
+            "failure_class": { "type": "string" },
+            "provider_request_id": { "type": ["string", "null"] },
+            "budget": { "type": "string" }
+          }
+        }
+      ]
+    }
+  }
+}

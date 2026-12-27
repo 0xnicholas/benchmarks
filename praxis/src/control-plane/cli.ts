@@ -2,6 +2,7 @@ import { parseArgs } from "node:util";
 import { migrateDatabase } from "./db-commands";
 import { registerManifestFile, showManifest, validateManifestFile } from "./manifest-commands";
 import { previewRunPlan } from "./plan-commands";
+import { sealRunEvidence, verifyRunEvidenceCommand } from "./evidence-commands";
 import { showRun, startRun } from "./run-commands";
 import { type ControlPlaneResult, USAGE, usage } from "./result";
 
@@ -22,6 +23,7 @@ interface ParsedArguments {
   readonly version: string | undefined;
   readonly runId: string | undefined;
   readonly script: string | undefined;
+  readonly artifactStore: string | undefined;
   readonly help: boolean;
 }
 
@@ -53,6 +55,7 @@ function parseArguments(argv: readonly string[]): ParsedArguments {
       version: { type: "string" },
       "run-id": { type: "string" },
       script: { type: "string" },
+      "artifact-store": { type: "string" },
       help: { type: "boolean", short: "h" },
     },
   });
@@ -67,6 +70,7 @@ function parseArguments(argv: readonly string[]): ParsedArguments {
     version: values.version,
     runId: values["run-id"],
     script: values.script,
+    artifactStore: values["artifact-store"],
     help: values.help ?? false,
   };
 }
@@ -116,6 +120,16 @@ async function dispatch(parsed: ParsedArguments): Promise<ControlPlaneResult> {
     return target === undefined
       ? usage("run show requires a run id")
       : showRun(target, parsed.databaseUrl);
+  }
+  if (command === "evidence seal") {
+    return target === undefined
+      ? usage("evidence seal requires a run id")
+      : sealRunEvidence(target, parsed.artifactStore, parsed.databaseUrl);
+  }
+  if (command === "evidence verify") {
+    return target === undefined
+      ? usage("evidence verify requires a run id")
+      : verifyRunEvidenceCommand(target, parsed.artifactStore, parsed.databaseUrl);
   }
   if (command === "db migrate") {
     return migrateDatabase(parsed.databaseUrl);

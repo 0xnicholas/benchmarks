@@ -48,11 +48,16 @@ describe.skipIf(!postgresAvailable)("control plane: manifest registration on Pos
       ok: true,
       command: "db.migrate",
       data: {
-        applied: ["0001_evaluation_manifests", "0002_task_runs", "0003_fake_tools_and_sandbox"],
+        applied: [
+          "0001_evaluation_manifests",
+          "0002_task_runs",
+          "0003_fake_tools_and_sandbox",
+          "0004_run_evidence",
+        ],
       },
     });
     expect(first.stdout).toContain(
-      "applied 0001_evaluation_manifests, 0002_task_runs, 0003_fake_tools_and_sandbox",
+      "applied 0001_evaluation_manifests, 0002_task_runs, 0003_fake_tools_and_sandbox, 0004_run_evidence",
     );
     expect(second.exitCode).toBe(0);
     expect(second.json).toMatchObject({ ok: true, data: { applied: [] } });

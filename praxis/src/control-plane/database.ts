@@ -12,7 +12,9 @@ type DatabaseCommand =
   | "manifest.show"
   | "plan.preview"
   | "run.start"
-  | "run.show";
+  | "run.show"
+  | "evidence.seal"
+  | "evidence.verify";
 
 const MISSING_RELATION = "42P01";
 
