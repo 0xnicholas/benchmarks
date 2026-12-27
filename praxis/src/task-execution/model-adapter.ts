@@ -1,6 +1,19 @@
+import type { SimulatedToolFault } from "./fake-tool-gateway";
+import type { ToolDefinition } from "./tool-gateway";
+
+export interface ModelToolCall {
+  readonly id: string;
+  readonly name: string;
+  readonly arguments: Record<string, unknown>;
+  readonly version?: string;
+}
+
 export interface ModelMessage {
-  readonly role: "system" | "user" | "assistant";
+  readonly role: "system" | "user" | "assistant" | "tool";
   readonly content: string;
+  readonly tool_calls?: readonly ModelToolCall[];
+  readonly tool_call_id?: string;
+  readonly name?: string;
 }
 
 export interface ModelUsage {
@@ -17,6 +30,7 @@ export interface PresetDeliverable {
 export interface ModelRequest {
   readonly model_id: string;
   readonly messages: readonly ModelMessage[];
+  readonly tools?: readonly ToolDefinition[];
 }
 
 export interface ModelResponse {
@@ -26,6 +40,7 @@ export interface ModelResponse {
   readonly provider_request_id: string;
   readonly usage: ModelUsage;
   readonly deliverables: readonly PresetDeliverable[];
+  readonly tool_calls?: readonly ModelToolCall[];
 }
 
 export type TransportFailureClass =
@@ -54,6 +69,14 @@ export interface ModelAdapter {
   complete(request: ModelRequest): Promise<ModelResponse>;
 }
 
+export interface FakeToolCallStep {
+  readonly id?: string;
+  readonly name: string;
+  readonly version?: string;
+  readonly arguments: Record<string, unknown>;
+  readonly fault?: SimulatedToolFault;
+}
+
 export interface FakeResponseStep {
   readonly type: "response";
   readonly content: string;
@@ -61,6 +84,7 @@ export interface FakeResponseStep {
   readonly request_id?: string;
   readonly deliverables?: readonly PresetDeliverable[];
   readonly final?: boolean;
+  readonly tool_calls?: readonly FakeToolCallStep[];
 }
 
 export interface FakeTransportErrorStep {

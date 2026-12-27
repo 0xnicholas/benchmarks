@@ -2,7 +2,7 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://github.com/0xnicholas/benchmarks/praxis/contracts/run/v1/run-detail.schema.json",
   "title": "Praxis RunDetail v1",
-  "description": "Operator-facing run record with independent execution, validity, scoring and cost status machines, plus its attempts, model calls, preset deliverables and ordered run events.",
+  "description": "Operator-facing run record with independent execution, validity, scoring and cost status machines, plus its attempts, model calls, tool call trace, sandbox outcomes, deliverables and ordered run events.",
   "type": "object",
   "additionalProperties": false,
   "required": ["run", "attempts", "events"],
@@ -105,7 +105,9 @@
           "started_at",
           "finished_at",
           "model_calls",
-          "deliverables"
+          "deliverables",
+          "tool_calls",
+          "sandbox"
         ],
         "properties": {
           "attempt_id": { "type": "string", "pattern": "^attempt_[0-9a-f]{32}$" },
@@ -168,8 +170,24 @@
                     "additionalProperties": false,
                     "required": ["role", "content"],
                     "properties": {
-                      "role": { "enum": ["system", "user", "assistant"] },
-                      "content": { "type": "string" }
+                      "role": { "enum": ["system", "user", "assistant", "tool"] },
+                      "content": { "type": "string" },
+                      "tool_call_id": { "type": "string" },
+                      "name": { "type": "string" },
+                      "tool_calls": {
+                        "type": "array",
+                        "items": {
+                          "type": "object",
+                          "additionalProperties": false,
+                          "required": ["id", "name", "arguments"],
+                          "properties": {
+                            "id": { "type": "string" },
+                            "name": { "type": "string" },
+                            "version": { "type": "string" },
+                            "arguments": { "type": "object" }
+                          }
+                        }
+                      }
                     }
                   }
                 },
@@ -222,6 +240,8 @@
                 "media_type",
                 "content",
                 "content_sha256",
+                "source",
+                "source_path",
                 "formality",
                 "notice",
                 "created_at"
@@ -230,7 +250,7 @@
                 "deliverable_id": { "type": "string", "pattern": "^del_[0-9a-f]{32}$" },
                 "run_id": { "type": "string" },
                 "attempt_id": { "type": "string" },
-                "model_call_id": { "type": "string" },
+                "model_call_id": { "type": ["string", "null"] },
                 "deliverable_index": { "type": "integer", "minimum": 0 },
                 "name": { "type": "string" },
                 "media_type": { "type": "string" },
@@ -238,9 +258,116 @@
                 "content_sha256": { "$ref": "#/$defs/contentHash" },
                 "formality": { "const": "informal" },
                 "notice": { "type": "string", "minLength": 1 },
-                "created_at": { "type": "string", "minLength": 1 }
+                "created_at": { "type": "string", "minLength": 1 },
+                "source": { "enum": ["model_response", "sandbox"] },
+                "source_path": { "type": ["string", "null"] }
               }
             }
+          },
+          "tool_calls": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": [
+                "tool_call_id",
+                "run_id",
+                "attempt_id",
+                "model_call_id",
+                "turn_number",
+                "sequence",
+                "name",
+                "version",
+                "status",
+                "input",
+                "output",
+                "artifacts",
+                "error",
+                "duration_ms",
+                "created_at"
+              ],
+              "properties": {
+                "tool_call_id": {"type": "string", "minLength": 1},
+                "run_id": {"type": "string"},
+                "attempt_id": {"type": "string"},
+                "model_call_id": {
+                  "type": ["string", "null"]
+                },
+                "turn_number": {"type": "integer", "minimum": 1},
+                "sequence": {"type": "integer", "minimum": 1},
+                "name": {"type": "string"},
+                "version": {"type": "string"},
+                "status": {
+                  "enum": ["succeeded", "failed", "denied"]
+                },
+                "input": {"type": "object"},
+                "output": {
+                  "anyOf": [
+                    {"type": "object"},
+                    {"type": "array"},
+                    {"type": "string"},
+                    {"type": "number"},
+                    {"type": "boolean"},
+                    {"type": "null"}
+                  ]
+                },
+                "artifacts": {
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "additionalProperties": false,
+                    "required": ["name", "media_type", "content", "content_sha256"],
+                    "properties": {
+                      "name": {"type": "string"},
+                      "media_type": {"type": "string"},
+                      "content": {"type": "string"},
+                      "content_sha256": {"$ref": "#/$defs/contentHash"}
+                    }
+                  }
+                },
+                "error": {
+                  "anyOf": [
+                    {"type": "null"},
+                    {
+                      "type": "object",
+                      "additionalProperties": false,
+                      "required": ["code", "message"],
+                      "properties": {
+                        "code": {"type": "string"},
+                        "message": {"type": "string"}
+                      }
+                    }
+                  ]
+                },
+                "duration_ms": {"type": "number", "minimum": 0},
+                "created_at": {"type": "string", "minLength": 1}
+              }
+            }
+          },
+          "sandbox": {
+            "anyOf": [
+              {"type": "null"},
+              {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "sandbox_id",
+                  "world_id",
+                  "snapshot_hash",
+                  "business_state",
+                  "resources",
+                  "collected_at"
+                ],
+                "properties": {
+                  "sandbox_id": {"type": "string", "minLength": 1},
+                  "world_id": {"type": "string"},
+                  "snapshot_hash": {"$ref": "#/$defs/contentHash"},
+                  "business_state": {"type": "object"},
+                  "resources": {"type": "object"},
+                  "collected_at": {"type": "string", "minLength": 1}
+                }
+              }
+            ]
           }
         }
       }

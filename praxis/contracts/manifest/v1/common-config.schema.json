@@ -14,7 +14,8 @@
     "budget",
     "timeouts",
     "retry_policy",
-    "concurrency"
+    "concurrency",
+    "tools"
   ],
   "properties": {
     "schema_version": { "$ref": "common.schema.json#/$defs/schemaVersion" },
@@ -31,6 +32,21 @@
         "max_input_tokens": { "type": "integer", "minimum": 64, "maximum": 272000 }
       },
       "description": "Common context-window policy applied by the agent loop before each model call."
+    },
+    "tools": {
+      "type": "array",
+      "minItems": 0,
+      "uniqueItems": true,
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["name", "version"],
+        "properties": {
+          "name": { "type": "string", "minLength": 1, "maxLength": 128 },
+          "version": { "type": "string", "pattern": "^[0-9]+\\.[0-9]+\\.[0-9]+$" }
+        }
+      },
+      "description": "Versioned fake tools allowed by the frozen common configuration. Requests outside this allowlist are denied and never executed."
     },
     "budget": {
       "type": "object",

@@ -20,8 +20,16 @@ export interface FailureView {
 }
 
 export interface MessageView {
-  readonly role: "system" | "user" | "assistant";
+  readonly role: "system" | "user" | "assistant" | "tool";
   readonly content: string;
+  readonly tool_calls?: readonly {
+    readonly id: string;
+    readonly name: string;
+    readonly arguments: Record<string, unknown>;
+    readonly version?: string;
+  }[];
+  readonly tool_call_id?: string;
+  readonly name?: string;
 }
 
 export interface ModelCallRecordInput {
@@ -106,15 +114,93 @@ export interface DeliverableView {
   readonly deliverable_id: string;
   readonly run_id: string;
   readonly attempt_id: string;
-  readonly model_call_id: string;
+  readonly model_call_id: string | null;
   readonly deliverable_index: number;
   readonly name: string;
   readonly media_type: string;
   readonly content: string;
   readonly content_sha256: string;
+  readonly source: "model_response" | "sandbox";
+  readonly source_path: string | null;
   readonly formality: "informal";
   readonly notice: string;
   readonly created_at: string;
+}
+
+export type ToolCallStatus = "succeeded" | "failed" | "denied";
+
+export interface ToolArtifactEntry {
+  readonly name: string;
+  readonly media_type: string;
+  readonly content: string;
+  readonly content_sha256: string;
+}
+
+export interface ToolCallErrorEntry {
+  readonly code: string;
+  readonly message: string;
+}
+
+export interface ToolCallRecordInput {
+  readonly tool_call_id: string;
+  readonly name: string;
+  readonly version: string;
+  readonly sequence: number;
+  readonly turn_number: number;
+  readonly model_call_id: string | null;
+  readonly status: ToolCallStatus;
+  readonly input: Record<string, unknown>;
+  readonly output: unknown;
+  readonly artifacts: readonly ToolArtifactEntry[];
+  readonly error: ToolCallErrorEntry | null;
+  readonly duration_ms: number;
+}
+
+export interface SandboxResourceView {
+  readonly tool_invocations: number;
+  readonly files_created: number;
+  readonly files_updated: number;
+  readonly messages_sent: number;
+  readonly records_updated: number;
+  readonly duration_ms: number;
+}
+
+export interface SandboxCollectionInput {
+  readonly deliverables: readonly {
+    readonly name: string;
+    readonly media_type: string;
+    readonly content: string;
+    readonly source_path: string;
+  }[];
+  readonly business_state: Record<string, unknown>;
+  readonly resources: SandboxResourceView;
+}
+
+export interface ToolCallView {
+  readonly tool_call_id: string;
+  readonly run_id: string;
+  readonly attempt_id: string;
+  readonly model_call_id: string | null;
+  readonly turn_number: number;
+  readonly sequence: number;
+  readonly name: string;
+  readonly version: string;
+  readonly status: ToolCallStatus;
+  readonly input: Record<string, unknown>;
+  readonly output: unknown;
+  readonly artifacts: readonly ToolArtifactEntry[];
+  readonly error: ToolCallErrorEntry | null;
+  readonly duration_ms: number;
+  readonly created_at: string;
+}
+
+export interface SandboxOutcomeView {
+  readonly sandbox_id: string;
+  readonly world_id: string;
+  readonly snapshot_hash: string;
+  readonly business_state: Record<string, unknown>;
+  readonly resources: SandboxResourceView;
+  readonly collected_at: string;
 }
 
 export interface AttemptView {
@@ -134,6 +220,8 @@ export interface AttemptView {
   readonly finished_at: string | null;
   readonly model_calls: readonly ModelCallView[];
   readonly deliverables: readonly DeliverableView[];
+  readonly tool_calls: readonly ToolCallView[];
+  readonly sandbox: SandboxOutcomeView | null;
 }
 
 export interface RunEventView {
@@ -247,15 +335,45 @@ interface DeliverableRow {
   readonly deliverable_id: string;
   readonly run_id: string;
   readonly attempt_id: string;
-  readonly model_call_id: string;
+  readonly model_call_id: string | null;
   readonly deliverable_index: number;
   readonly name: string;
   readonly media_type: string;
   readonly content: string;
   readonly content_sha256: string;
+  readonly source: "model_response" | "sandbox";
+  readonly source_path: string | null;
   readonly formality: "informal";
   readonly notice: string;
   readonly created_at: Date | string;
+}
+
+interface ToolCallRow {
+  readonly tool_call_id: string;
+  readonly run_id: string;
+  readonly attempt_id: string;
+  readonly model_call_id: string | null;
+  readonly turn_number: number;
+  readonly sequence: number;
+  readonly name: string;
+  readonly version: string;
+  readonly status: ToolCallStatus;
+  readonly input: Record<string, unknown>;
+  readonly output: unknown;
+  readonly artifacts: readonly ToolArtifactEntry[] | string;
+  readonly error: ToolCallErrorEntry | null;
+  readonly duration_ms: number;
+  readonly created_at: Date | string;
+}
+
+interface SandboxOutcomeRow {
+  readonly attempt_id: string;
+  readonly sandbox_id: string;
+  readonly world_id: string;
+  readonly snapshot_hash: string;
+  readonly business_state: Record<string, unknown>;
+  readonly resources: SandboxResourceView;
+  readonly collected_at: Date | string;
 }
 
 interface EventRow {
@@ -285,6 +403,10 @@ export class PostgresRunStore {
       SELECT * FROM model_calls WHERE run_id = ${runId} ORDER BY attempt_id, turn_number`;
     const deliverables = await this.#sql<DeliverableRow[]>`
       SELECT * FROM attempt_deliverables WHERE run_id = ${runId} ORDER BY attempt_id, deliverable_index`;
+    const toolCalls = await this.#sql<ToolCallRow[]>`
+      SELECT * FROM tool_calls WHERE run_id = ${runId} ORDER BY attempt_id, sequence`;
+    const sandboxOutcomes = await this.#sql<SandboxOutcomeRow[]>`
+      SELECT * FROM attempt_sandbox_outcomes WHERE run_id = ${runId}`;
     const events = await this.#sql<EventRow[]>`
       SELECT * FROM run_events WHERE run_id = ${runId} ORDER BY sequence`;
 
@@ -369,10 +491,45 @@ export class PostgresRunStore {
             media_type: item.media_type,
             content: item.content,
             content_sha256: item.content_sha256,
+            source: item.source,
+            source_path: item.source_path,
             formality: item.formality,
             notice: item.notice,
             created_at: toIso(item.created_at),
           })),
+        tool_calls: toolCalls
+          .filter((call) => call.attempt_id === attempt.attempt_id)
+          .map((call) => ({
+            tool_call_id: call.tool_call_id,
+            run_id: call.run_id,
+            attempt_id: call.attempt_id,
+            model_call_id: call.model_call_id,
+            turn_number: call.turn_number,
+            sequence: call.sequence,
+            name: call.name,
+            version: call.version,
+            status: call.status,
+            input: call.input,
+            output: call.output,
+            artifacts:
+              typeof call.artifacts === "string" ? JSON.parse(call.artifacts) : call.artifacts,
+            error: call.error,
+            duration_ms: call.duration_ms,
+            created_at: toIso(call.created_at),
+          })),
+        sandbox: (() => {
+          const outcome = sandboxOutcomes.find((item) => item.attempt_id === attempt.attempt_id);
+          return outcome === undefined
+            ? null
+            : {
+                sandbox_id: outcome.sandbox_id,
+                world_id: outcome.world_id,
+                snapshot_hash: outcome.snapshot_hash,
+                business_state: outcome.business_state,
+                resources: outcome.resources,
+                collected_at: toIso(outcome.collected_at),
+              };
+        })(),
       })),
       events: events.map((event) => ({
         run_id: event.run_id,
@@ -516,6 +673,151 @@ export class PostgresRunStore {
           },
         });
       }
+    });
+  }
+
+  async recordToolCall(
+    input: {
+      readonly run_id: string;
+      readonly attempt_id: string;
+      readonly occurred_at: string;
+    } & ToolCallRecordInput,
+  ): Promise<void> {
+    await this.#sql.begin(async (tx) => {
+      await tx`SELECT run_id FROM task_runs WHERE run_id = ${input.run_id} FOR UPDATE`;
+      await tx`
+        INSERT INTO tool_calls (
+          tool_call_id, run_id, attempt_id, model_call_id, turn_number, sequence, name, version,
+          status, input, output, artifacts, error, duration_ms, created_at
+        ) VALUES (
+          ${input.tool_call_id}, ${input.run_id}, ${input.attempt_id}, ${input.model_call_id},
+          ${input.turn_number}, ${input.sequence}, ${input.name}, ${input.version}, ${input.status},
+          ${tx.json(input.input as JSONValue)},
+          ${input.output === null || input.output === undefined ? null : tx.json(input.output as JSONValue)},
+          ${tx.json(input.artifacts as unknown as JSONValue)},
+          ${input.error === null ? null : tx.json(input.error as unknown as JSONValue)},
+          ${input.duration_ms}, ${input.occurred_at}
+        )`;
+      await appendEvent(tx, {
+        run_id: input.run_id,
+        attempt_id: input.attempt_id,
+        event_type: `tool.call.${input.status}`,
+        occurred_at: input.occurred_at,
+        data: {
+          tool_call_id: input.tool_call_id,
+          model_call_id: input.model_call_id,
+          name: input.name,
+          version: input.version,
+          sequence: input.sequence,
+          turn_number: input.turn_number,
+          status: input.status,
+          duration_ms: input.duration_ms,
+          artifacts: input.artifacts.map((artifact) => ({
+            name: artifact.name,
+            content_sha256: artifact.content_sha256,
+          })),
+          ...(input.error !== null ? { error: input.error } : {}),
+        },
+      });
+    });
+  }
+
+  async recordSandboxCreated(input: {
+    readonly run_id: string;
+    readonly attempt_id: string;
+    readonly sandbox_id: string;
+    readonly world_id: string;
+    readonly snapshot_hash: string;
+    readonly occurred_at: string;
+  }): Promise<void> {
+    await appendEvent(this.#sql, {
+      run_id: input.run_id,
+      attempt_id: input.attempt_id,
+      event_type: "sandbox.created",
+      occurred_at: input.occurred_at,
+      data: {
+        sandbox_id: input.sandbox_id,
+        world_id: input.world_id,
+        snapshot_hash: input.snapshot_hash,
+      },
+    });
+  }
+
+  async recordSandboxCollection(input: {
+    readonly run_id: string;
+    readonly attempt_id: string;
+    readonly sandbox_id: string;
+    readonly world_id: string;
+    readonly snapshot_hash: string;
+    readonly collection: SandboxCollectionInput;
+    readonly occurred_at: string;
+  }): Promise<void> {
+    const { collection } = input;
+    await this.#sql.begin(async (tx) => {
+      await tx`SELECT run_id FROM task_runs WHERE run_id = ${input.run_id} FOR UPDATE`;
+      await tx`
+        INSERT INTO attempt_sandbox_outcomes (
+          attempt_id, run_id, sandbox_id, world_id, snapshot_hash, business_state, resources, collected_at
+        ) VALUES (
+          ${input.attempt_id}, ${input.run_id}, ${input.sandbox_id}, ${input.world_id},
+          ${input.snapshot_hash}, ${tx.json(collection.business_state as JSONValue)},
+          ${tx.json(collection.resources as unknown as JSONValue)}, ${input.occurred_at}
+        )`;
+
+      const [indexRow] = await tx<{ next_index: number }[]>`
+        SELECT COALESCE(MAX(deliverable_index) + 1, 0)::int AS next_index
+        FROM attempt_deliverables WHERE attempt_id = ${input.attempt_id}`;
+      const baseIndex = indexRow?.next_index ?? 0;
+      const deliverables = collection.deliverables.map((item, index) => ({
+        deliverable_id: derivedId("del", `${input.attempt_id}:sandbox:${index}`),
+        deliverable_index: baseIndex + index,
+        name: item.name,
+        media_type: item.media_type,
+        content: item.content,
+        source_path: item.source_path,
+        content_sha256: `sha256:${createHash("sha256").update(item.content, "utf8").digest("hex")}`,
+      }));
+      for (const deliverable of deliverables) {
+        await tx`
+          INSERT INTO attempt_deliverables (
+            deliverable_id, run_id, attempt_id, model_call_id, deliverable_index, name, media_type,
+            content, content_sha256, source, source_path, formality, notice, created_at
+          ) VALUES (
+            ${deliverable.deliverable_id}, ${input.run_id}, ${input.attempt_id}, ${null}, ${deliverable.deliverable_index},
+            ${deliverable.name}, ${deliverable.media_type}, ${deliverable.content}, ${deliverable.content_sha256},
+            'sandbox', ${deliverable.source_path}, 'informal', ${INFORMAL_DELIVERABLE_NOTICE}, ${input.occurred_at}
+          )`;
+      }
+      for (const deliverable of deliverables) {
+        await appendEvent(tx, {
+          run_id: input.run_id,
+          attempt_id: input.attempt_id,
+          event_type: "deliverable.recorded",
+          occurred_at: input.occurred_at,
+          data: {
+            deliverable_id: deliverable.deliverable_id,
+            attempt_id: input.attempt_id,
+            model_call_id: null,
+            name: deliverable.name,
+            source: "sandbox",
+            source_path: deliverable.source_path,
+            content_sha256: deliverable.content_sha256,
+          },
+        });
+      }
+      await appendEvent(tx, {
+        run_id: input.run_id,
+        attempt_id: input.attempt_id,
+        event_type: "sandbox.collected",
+        occurred_at: input.occurred_at,
+        data: {
+          sandbox_id: input.sandbox_id,
+          world_id: input.world_id,
+          snapshot_hash: input.snapshot_hash,
+          deliverable_count: deliverables.length,
+          resources: collection.resources,
+        },
+      });
     });
   }
 

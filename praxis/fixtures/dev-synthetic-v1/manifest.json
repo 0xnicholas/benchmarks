@@ -4,7 +4,7 @@
   "manifest_version": "1.0.0",
   "formality": "informal",
   "disclosure_level": "public",
-  "content_hash": "sha256:272ae6b34988c5599e373c5fc672bb1d8576acd1f03fe97a59a40b5f7c72d3a1",
+  "content_hash": "sha256:3548dacf5abfbf49329c4a25ec5dad81b6f29ccfc39844ff0f1bdaec1fbb0e6d",
   "task_set": {
     "schema_version": 1,
     "task_set_id": "dev-synthetic-task-set",
@@ -47,8 +47,9 @@
       "world_id": "dev-synthetic-world-alpha",
       "version": "1.0.0",
       "disclosure_level": "public",
-      "content_hash": "sha256:e068cda2c5358e461ab1d9d983944b4988aae248faa2f043dfc4518b29599e6b",
+      "content_hash": "sha256:837b1dad74615dbb9740eb5b54e7ec53e67921c055ca8dea651ff93aa9627008",
       "snapshot_hash": "sha256:258d6602abeddcda4e5d7292402fe135816f3cad7998152b7beeb36b843bba7a",
+      "snapshot_ref": "fixtures/dev-synthetic-v1/worlds/dev-synthetic-world-alpha.snapshot.json",
       "description": "Synthetic paper merchant with an inbox and two documents (see worlds/dev-synthetic-world-alpha.snapshot.json)."
     },
     {
@@ -56,8 +57,9 @@
       "world_id": "dev-synthetic-world-beta",
       "version": "1.0.0",
       "disclosure_level": "public",
-      "content_hash": "sha256:b8958e24bdc7b85fd16b86d95d1830632d1b2ed904de56ddda702399a80fe372",
+      "content_hash": "sha256:bd364450cfa04dc120d88421d22d918d63599533ec086bd03ee947457cd8a5a3",
       "snapshot_hash": "sha256:b18874a4e43e1e187e835faf3a962546c86e3233708aee20fb638be898418d13",
+      "snapshot_ref": "fixtures/dev-synthetic-v1/worlds/dev-synthetic-world-beta.snapshot.json",
       "description": "Synthetic supplies wholesaler with an inbox, an expense sheet and a receipt archive (see worlds/dev-synthetic-world-beta.snapshot.json)."
     }
   ],
@@ -66,7 +68,7 @@
     "common_config_id": "dev-synthetic-common-config",
     "version": "1.0.0",
     "disclosure_level": "public",
-    "content_hash": "sha256:7efc0262b19e688eb9923068fca361be9fa5c7d790173cf6357872455e2b2099",
+    "content_hash": "sha256:804e280c371ff5e74239c4188fb90fa76fbe479aa9c86da677fa5c8010008317",
     "budget": {
       "max_model_turns": 6,
       "max_tool_calls": 20,
@@ -100,7 +102,16 @@
     "context_policy": {
       "strategy": "keep_recent_turns",
       "max_input_tokens": 272000
-    }
+    },
+    "tools": [
+      { "name": "list_files", "version": "1.0.0" },
+      { "name": "read_file", "version": "1.0.0" },
+      { "name": "write_file", "version": "1.0.0" },
+      { "name": "read_inbox", "version": "1.0.0" },
+      { "name": "send_message", "version": "1.0.0" },
+      { "name": "update_record", "version": "1.0.0" },
+      { "name": "submit_deliverable", "version": "1.0.0" }
+    ]
   },
   "candidates": [
     {

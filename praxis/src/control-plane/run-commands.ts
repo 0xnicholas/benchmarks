@@ -6,11 +6,19 @@ import {
   derivedId,
   PostgresRunStore,
   type RunDetailView,
+  type ToolCallRecordInput,
 } from "../execution-orchestration/run/postgres-run-store";
-import { runCommonAgentLoop } from "../task-execution/agent-loop";
+import {
+  type AgentLoopOutcome,
+  type LoopModelCallRecord,
+  runCommonAgentLoop,
+} from "../task-execution/agent-loop";
 import { FakeCandidateAdapter } from "../task-execution/candidate-adapter";
 import type { FakeScript } from "../task-execution/model-adapter";
 import { defaultFakeScript, validateFakeScript } from "../task-execution/fake-script";
+import { FakeSandboxAdapter } from "../task-execution/fake-sandbox-adapter";
+import { FakeToolGateway, type SimulatedToolFault } from "../task-execution/fake-tool-gateway";
+import { loadWorldSnapshot } from "../task-execution/world-snapshot";
 import { withDatabase } from "./database";
 import { type ControlPlaneResult, type ErrorResult, fail, ok } from "./result";
 
@@ -136,6 +144,15 @@ export async function startRun(
       );
     }
 
+    const world = manifest.worlds.find((entry) => entry.world_id === planned.world_id)!;
+    const loadedSnapshot = loadWorldSnapshot(world);
+    if (!loadedSnapshot.ok) {
+      return fail("run.start", [loadedSnapshot.message], {
+        code: loadedSnapshot.code,
+        message: loadedSnapshot.message,
+      });
+    }
+
     const adapter = new FakeCandidateAdapter(
       {
         kind: "fake",
@@ -189,38 +206,102 @@ export async function startRun(
       throw error;
     }
 
-    let reportedVersionFingerprint: string | null = null;
-    const outcome = await runCommonAgentLoop({
-      model_id: candidate.model.model_id,
-      task_prompt: taskPrompt,
-      context_policy: contextPolicy,
-      budget: manifest.common_config.budget,
-      adapter,
-      on_model_call: async (record) => {
-        if (record.response !== null) {
-          reportedVersionFingerprint = record.response.version_fingerprint;
-        }
-        await store.recordModelCall({
-          run_id: planned.run_id,
-          attempt_id: attemptId,
-          model_id: candidate.model.model_id,
-          model_call_id: derivedId("call", `${attemptId}:${record.turn_number}`),
-          occurred_at: new Date().toISOString(),
-          ...record,
-        });
-      },
-    });
-
-    await store.finishExecution({
+    const session = await new FakeSandboxAdapter().createSession({
       run_id: planned.run_id,
       attempt_id: attemptId,
-      execution_status: outcome.status,
-      validity_status: outcome.stop_reason === "adapter_error" ? "pending_approval" : "valid",
-      stop_reason: outcome.stop_reason,
-      failure: outcome.failure,
-      reported_version_fingerprint: reportedVersionFingerprint,
-      finished_at: new Date().toISOString(),
+      world,
+      snapshot: loadedSnapshot.snapshot,
     });
+    try {
+      await store.recordSandboxCreated({
+        run_id: planned.run_id,
+        attempt_id: attemptId,
+        sandbox_id: session.sandbox_id,
+        world_id: session.world_id,
+        snapshot_hash: session.snapshot_hash,
+        occurred_at: new Date().toISOString(),
+      });
+      const toolGateway = new FakeToolGateway({
+        sandbox: session,
+        allowedTools: manifest.common_config.tools,
+        faults: collectScriptedToolFaults(script),
+      });
+
+      let reportedVersionFingerprint: string | null = null;
+      const loopInput = {
+        model_id: candidate.model.model_id,
+        task_prompt: taskPrompt,
+        context_policy: contextPolicy,
+        budget: manifest.common_config.budget,
+        adapter,
+        tool_gateway: toolGateway,
+        on_model_call: async (record: LoopModelCallRecord) => {
+          if (record.response !== null) {
+            reportedVersionFingerprint = record.response.version_fingerprint;
+          }
+          const modelCallId = derivedId("call", `${attemptId}:${record.turn_number}`);
+          await store.recordModelCall({
+            run_id: planned.run_id,
+            attempt_id: attemptId,
+            model_id: candidate.model.model_id,
+            model_call_id: modelCallId,
+            occurred_at: new Date().toISOString(),
+            ...record,
+          });
+          return modelCallId;
+        },
+        on_tool_call: async (record: ToolCallRecordInput) => {
+          await store.recordToolCall({
+            run_id: planned.run_id,
+            attempt_id: attemptId,
+            occurred_at: new Date().toISOString(),
+            ...record,
+          });
+        },
+      };
+
+      let outcome: AgentLoopOutcome;
+      try {
+        outcome = await runCommonAgentLoop(loopInput);
+      } catch (loopError) {
+        try {
+          await store.recordSandboxCollection({
+            run_id: planned.run_id,
+            attempt_id: attemptId,
+            sandbox_id: session.sandbox_id,
+            world_id: session.world_id,
+            snapshot_hash: session.snapshot_hash,
+            collection: await session.collect(),
+            occurred_at: new Date().toISOString(),
+          });
+        } catch {
+          // Preserve the original loop error when partial collection cannot be persisted.
+        }
+        throw loopError;
+      }
+
+      await store.recordSandboxCollection({
+        run_id: planned.run_id,
+        attempt_id: attemptId,
+        sandbox_id: session.sandbox_id,
+        world_id: session.world_id,
+        snapshot_hash: session.snapshot_hash,
+        collection: await session.collect(),
+        occurred_at: new Date().toISOString(),
+      });
+      await store.finishExecution({
+        run_id: planned.run_id,
+        attempt_id: attemptId,
+        execution_status: outcome.status,
+        validity_status: outcome.stop_reason === "adapter_error" ? "pending_approval" : "valid",
+        stop_reason: outcome.stop_reason,
+        failure: outcome.failure,
+        reported_version_fingerprint: reportedVersionFingerprint,
+        finished_at: new Date().toISOString(),
+      });
+    } finally {
+      await session.dispose();
+    }
 
     const detail = (await store.findByRunId(planned.run_id))!;
     return ok("run.start", describeRun(detail), detail);
@@ -243,10 +324,28 @@ export async function showRun(
   });
 }
 
+function collectScriptedToolFaults(script: FakeScript): ReadonlyMap<string, SimulatedToolFault> {
+  const faults = new Map<string, SimulatedToolFault>();
+  for (const step of script.steps) {
+    if (step.type !== "response") continue;
+    for (const call of step.tool_calls ?? []) {
+      if (call.id !== undefined && call.fault !== undefined) {
+        faults.set(call.id, call.fault);
+      }
+    }
+  }
+  return faults;
+}
+
 function scriptCoversLoop(script: FakeScript, maxModelTurns: number): boolean {
   return (
     script.steps.length >= maxModelTurns ||
-    script.steps.some((step) => step.type === "transport_error" || step.final !== false)
+    script.steps.some(
+      (step) =>
+        step.type === "transport_error" ||
+        step.final === true ||
+        ((step.tool_calls?.length ?? 0) === 0 && step.final !== false),
+    )
   );
 }
 
@@ -302,10 +401,16 @@ function blindCandidateId(manifestContentHash: string, candidateId: string): str
 
 function describeRun(detail: RunDetailView): readonly string[] {
   const { run } = detail;
+  const toolCalls = detail.attempts.flatMap((item) => item.tool_calls);
+  const deliverableCount = detail.attempts.reduce(
+    (total, item) => total + item.deliverables.length,
+    0,
+  );
   return [
     `run ${run.run_id} (${run.public_code}) [${run.formality}]`,
     `  manifest ${run.manifest.manifest_id} ${run.manifest.manifest_version} · plan ${run.plan_id}`,
     `  statuses execution=${run.execution_status} validity=${run.validity_status} scoring=${run.scoring_status} cost=${run.cost_status}`,
     `  attempts ${detail.attempts.length} (${detail.attempts.map((item) => item.attempt_id).join(", ")}) · blinded candidate ${run.blinded_candidate_id}`,
+    `  tool calls ${toolCalls.length} (failed=${toolCalls.filter((item) => item.status === "failed").length} denied=${toolCalls.filter((item) => item.status === "denied").length}) · deliverables ${deliverableCount}`,
   ];
 }

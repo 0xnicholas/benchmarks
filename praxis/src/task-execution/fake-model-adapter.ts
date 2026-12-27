@@ -52,12 +52,19 @@ export function resolveStep(
       step.request_id ?? `fake_req_${sequence}`,
     );
   }
+  const toolCalls = (step.tool_calls ?? []).map((call, index) => ({
+    id: call.id ?? `fake_tc_${sequence}_${index + 1}`,
+    name: call.name,
+    ...(call.version !== undefined ? { version: call.version } : {}),
+    arguments: structuredClone(call.arguments),
+  }));
   return {
     content: step.content,
-    final: step.final ?? true,
+    final: step.final ?? toolCalls.length === 0,
     version_fingerprint: versionFingerprint,
     provider_request_id: step.request_id ?? `fake_req_${sequence}`,
     usage: { ...step.usage },
     deliverables: (step.deliverables ?? []).map((item) => ({ ...item })),
+    ...(toolCalls.length > 0 ? { tool_calls: toolCalls } : {}),
   };
 }
