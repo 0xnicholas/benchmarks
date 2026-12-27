@@ -163,27 +163,14 @@ class FakeSandboxSession implements SandboxSession {
         if (typeof input.content !== "string") {
           throw new SandboxToolError("INVALID_ARGUMENTS", "content must be a string");
         }
-        const existed = Object.hasOwn(this.#state.files, filePath);
-        this.#state.files[filePath] = input.content;
-        if (typeof input.media_type === "string" && input.media_type.length > 0) {
-          this.#state.mediaTypes[filePath] = input.media_type;
-        } else {
-          this.#state.mediaTypes[filePath] ??= inferMediaType(filePath);
-        }
-        if (existed) this.#filesUpdated += 1;
-        else this.#filesCreated += 1;
+        const mediaType =
+          typeof input.media_type === "string" && input.media_type.length > 0
+            ? input.media_type
+            : (this.#state.mediaTypes[filePath] ?? inferMediaType(filePath));
+        this.#storeFile(filePath, input.content, mediaType);
         return {
-          output: {
-            path: filePath,
-            bytes: Buffer.byteLength(input.content, "utf8"),
-          },
-          artifacts: [
-            {
-              name: filePath,
-              media_type: this.#state.mediaTypes[filePath]!,
-              content: input.content,
-            },
-          ],
+          output: { path: filePath, bytes: Buffer.byteLength(input.content, "utf8") },
+          artifacts: [{ name: filePath, media_type: mediaType, content: input.content }],
         };
       }
       case "read_inbox":
@@ -234,11 +221,7 @@ class FakeSandboxSession implements SandboxSession {
           typeof input.media_type === "string" && input.media_type.length > 0
             ? input.media_type
             : inferMediaType(filePath);
-        const existed = Object.hasOwn(this.#state.files, filePath);
-        this.#state.files[filePath] = input.content;
-        this.#state.mediaTypes[filePath] = mediaType;
-        if (existed) this.#filesUpdated += 1;
-        else this.#filesCreated += 1;
+        this.#storeFile(filePath, input.content, mediaType);
         return {
           output: { path: filePath, media_type: mediaType },
           artifacts: [{ name, media_type: mediaType, content: input.content }],
@@ -295,6 +278,14 @@ class FakeSandboxSession implements SandboxSession {
     this.#state.inbox.length = 0;
     this.#state.outbox.length = 0;
     for (const key of Object.keys(this.#state.records)) delete this.#state.records[key];
+  }
+
+  #storeFile(filePath: string, content: string, mediaType: string): void {
+    const existed = Object.hasOwn(this.#state.files, filePath);
+    this.#state.files[filePath] = content;
+    this.#state.mediaTypes[filePath] = mediaType;
+    if (existed) this.#filesUpdated += 1;
+    else this.#filesCreated += 1;
   }
 
   #assertActive(): void {

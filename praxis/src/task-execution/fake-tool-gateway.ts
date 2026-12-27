@@ -106,10 +106,10 @@ export const FAKE_TOOL_CATALOG: readonly ToolDefinition[] = [
   },
 ];
 
-export const DEFAULT_FAKE_ALLOWED_TOOLS: readonly AllowedTool[] = FAKE_TOOL_CATALOG.map((tool) => ({
-  name: tool.name,
-  version: tool.version,
-}));
+export interface SimulatedToolFault {
+  readonly code: string;
+  readonly message: string;
+}
 
 const ajv = new Ajv2020({ strict: true, allErrors: true, ownProperties: true });
 const validators = new Map<string, ValidateFunction>();
@@ -124,17 +124,20 @@ const catalogByKey = new Map(
 export interface FakeToolGatewayOptions {
   readonly sandbox: SandboxSession;
   readonly allowedTools: readonly AllowedTool[];
+  readonly faults?: ReadonlyMap<string, SimulatedToolFault>;
 }
 
 export class FakeToolGateway implements ToolGateway {
   readonly tools: readonly ToolDefinition[];
   readonly #sandbox: SandboxSession;
   readonly #allowedKeys: ReadonlySet<string>;
+  readonly #faults: ReadonlyMap<string, SimulatedToolFault>;
   #sequence = 0;
 
   constructor(options: FakeToolGatewayOptions) {
     this.#sandbox = options.sandbox;
     this.#allowedKeys = new Set(options.allowedTools.map((tool) => `${tool.name}@${tool.version}`));
+    this.#faults = options.faults ?? new Map();
     this.tools = options.allowedTools
       .map((tool) => catalogByKey.get(`${tool.name}@${tool.version}`))
       .filter((tool): tool is ToolDefinition => tool !== undefined);
@@ -143,8 +146,7 @@ export class FakeToolGateway implements ToolGateway {
   async execute(invocation: ToolCallInvocation): Promise<ToolExecutionRecord> {
     const started = performance.now();
     this.#sequence += 1;
-    const sequence = this.#sequence;
-    const input = structuredClone(invocation.arguments);
+    const elapsed = () => Math.max(0, performance.now() - started);
     const firstAllowedForName = this.tools.find((tool) => tool.name === invocation.name);
     const version = invocation.version ?? firstAllowedForName?.version ?? "1.0.0";
     const key = `${invocation.name}@${version}`;
@@ -152,11 +154,19 @@ export class FakeToolGateway implements ToolGateway {
       tool_call_id: invocation.tool_call_id,
       name: invocation.name,
       version,
-      sequence,
+      sequence: this.#sequence,
       turn_number: invocation.turn_number,
       model_call_id: invocation.model_call_id,
-      input,
+      input: structuredClone(invocation.arguments),
     };
+    const failed = (code: string, message: string): ToolExecutionRecord => ({
+      ...base,
+      status: "failed",
+      output: null,
+      artifacts: [],
+      error: { code, message },
+      duration_ms: elapsed(),
+    });
 
     if (!this.#allowedKeys.has(key) || !catalogByKey.has(key)) {
       return {
@@ -168,7 +178,7 @@ export class FakeToolGateway implements ToolGateway {
           code: "TOOL_NOT_ALLOWED",
           message: `tool ${invocation.name}@${version} is not an allowed versioned fake tool in the frozen manifest`,
         },
-        duration_ms: Math.max(0, performance.now() - started),
+        duration_ms: elapsed(),
       };
     }
 
@@ -177,29 +187,16 @@ export class FakeToolGateway implements ToolGateway {
       const message = (validate.errors ?? [])
         .map((error) => `${error.instancePath || "/"} ${error.message ?? "is invalid"}`)
         .join("; ");
-      return {
-        ...base,
-        status: "failed",
-        output: null,
-        artifacts: [],
-        error: { code: "INVALID_ARGUMENTS", message: message || "invalid tool arguments" },
-        duration_ms: Math.max(0, performance.now() - started),
-      };
+      return failed("INVALID_ARGUMENTS", message || "invalid tool arguments");
     }
 
-    if (invocation.fault !== undefined) {
-      return {
-        ...base,
-        status: "failed",
-        output: null,
-        artifacts: [],
-        error: { code: invocation.fault.code, message: invocation.fault.message },
-        duration_ms: Math.max(0, performance.now() - started),
-      };
+    const fault = this.#faults.get(invocation.tool_call_id);
+    if (fault !== undefined) {
+      return failed(fault.code, fault.message);
     }
 
     try {
-      const result = await this.#sandbox.invokeTool(invocation.name, input);
+      const result = await this.#sandbox.invokeTool(invocation.name, base.input);
       const artifacts: ToolArtifact[] = (result.artifacts ?? []).map((artifact) => ({
         name: artifact.name,
         media_type: artifact.media_type,
@@ -212,19 +209,12 @@ export class FakeToolGateway implements ToolGateway {
         output: result.output,
         artifacts,
         error: null,
-        duration_ms: Math.max(0, performance.now() - started),
+        duration_ms: elapsed(),
       };
     } catch (error) {
       const code = error instanceof SandboxToolError ? error.code : "TOOL_EXECUTION_ERROR";
       const message = error instanceof Error ? error.message : String(error);
-      return {
-        ...base,
-        status: "failed",
-        output: null,
-        artifacts: [],
-        error: { code, message },
-        duration_ms: Math.max(0, performance.now() - started),
-      };
+      return failed(code, message);
     }
   }
 }

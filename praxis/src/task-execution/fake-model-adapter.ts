@@ -57,7 +57,6 @@ export function resolveStep(
     name: call.name,
     ...(call.version !== undefined ? { version: call.version } : {}),
     arguments: structuredClone(call.arguments),
-    ...(call.fault !== undefined ? { fault: { ...call.fault } } : {}),
   }));
   return {
     content: step.content,

@@ -1,15 +1,5 @@
 import { createHash } from "node:crypto";
 import type { JSONValue, Sql, TransactionSql } from "postgres";
-import type {
-  SandboxCollection,
-  SandboxResourceRecord,
-} from "../../task-execution/sandbox-adapter";
-import type {
-  ToolArtifact,
-  ToolCallError,
-  ToolCallStatus,
-  ToolExecutionRecord,
-} from "../../task-execution/tool-gateway";
 
 export const INFORMAL_RUN_NOTICE =
   "Informal synthetic development run output; not a formal evaluation result.";
@@ -137,6 +127,55 @@ export interface DeliverableView {
   readonly created_at: string;
 }
 
+export type ToolCallStatus = "succeeded" | "failed" | "denied";
+
+export interface ToolArtifactEntry {
+  readonly name: string;
+  readonly media_type: string;
+  readonly content: string;
+  readonly content_sha256: string;
+}
+
+export interface ToolCallErrorEntry {
+  readonly code: string;
+  readonly message: string;
+}
+
+export interface ToolCallRecordInput {
+  readonly tool_call_id: string;
+  readonly name: string;
+  readonly version: string;
+  readonly sequence: number;
+  readonly turn_number: number;
+  readonly model_call_id: string | null;
+  readonly status: ToolCallStatus;
+  readonly input: Record<string, unknown>;
+  readonly output: unknown;
+  readonly artifacts: readonly ToolArtifactEntry[];
+  readonly error: ToolCallErrorEntry | null;
+  readonly duration_ms: number;
+}
+
+export interface SandboxResourceView {
+  readonly tool_invocations: number;
+  readonly files_created: number;
+  readonly files_updated: number;
+  readonly messages_sent: number;
+  readonly records_updated: number;
+  readonly duration_ms: number;
+}
+
+export interface SandboxCollectionInput {
+  readonly deliverables: readonly {
+    readonly name: string;
+    readonly media_type: string;
+    readonly content: string;
+    readonly source_path: string;
+  }[];
+  readonly business_state: Record<string, unknown>;
+  readonly resources: SandboxResourceView;
+}
+
 export interface ToolCallView {
   readonly tool_call_id: string;
   readonly run_id: string;
@@ -149,8 +188,8 @@ export interface ToolCallView {
   readonly status: ToolCallStatus;
   readonly input: Record<string, unknown>;
   readonly output: unknown;
-  readonly artifacts: readonly ToolArtifact[];
-  readonly error: ToolCallError | null;
+  readonly artifacts: readonly ToolArtifactEntry[];
+  readonly error: ToolCallErrorEntry | null;
   readonly duration_ms: number;
   readonly created_at: string;
 }
@@ -160,7 +199,7 @@ export interface SandboxOutcomeView {
   readonly world_id: string;
   readonly snapshot_hash: string;
   readonly business_state: Record<string, unknown>;
-  readonly resources: SandboxResourceRecord;
+  readonly resources: SandboxResourceView;
   readonly collected_at: string;
 }
 
@@ -321,8 +360,8 @@ interface ToolCallRow {
   readonly status: ToolCallStatus;
   readonly input: Record<string, unknown>;
   readonly output: unknown;
-  readonly artifacts: readonly ToolArtifact[] | string;
-  readonly error: ToolCallError | null;
+  readonly artifacts: readonly ToolArtifactEntry[] | string;
+  readonly error: ToolCallErrorEntry | null;
   readonly duration_ms: number;
   readonly created_at: Date | string;
 }
@@ -333,7 +372,7 @@ interface SandboxOutcomeRow {
   readonly world_id: string;
   readonly snapshot_hash: string;
   readonly business_state: Record<string, unknown>;
-  readonly resources: SandboxResourceRecord;
+  readonly resources: SandboxResourceView;
   readonly collected_at: Date | string;
 }
 
@@ -642,7 +681,7 @@ export class PostgresRunStore {
       readonly run_id: string;
       readonly attempt_id: string;
       readonly occurred_at: string;
-    } & ToolExecutionRecord,
+    } & ToolCallRecordInput,
   ): Promise<void> {
     await this.#sql.begin(async (tx) => {
       await tx`SELECT run_id FROM task_runs WHERE run_id = ${input.run_id} FOR UPDATE`;
@@ -710,7 +749,7 @@ export class PostgresRunStore {
     readonly sandbox_id: string;
     readonly world_id: string;
     readonly snapshot_hash: string;
-    readonly collection: SandboxCollection;
+    readonly collection: SandboxCollectionInput;
     readonly occurred_at: string;
   }): Promise<void> {
     const { collection } = input;

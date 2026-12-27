@@ -10,11 +10,6 @@ export interface ToolDefinition {
   readonly input_schema: Record<string, unknown>;
 }
 
-export interface SimulatedToolFault {
-  readonly code: string;
-  readonly message: string;
-}
-
 export interface ToolArtifact {
   readonly name: string;
   readonly media_type: string;
@@ -36,7 +31,6 @@ export interface ToolCallInvocation {
   readonly arguments: Record<string, unknown>;
   readonly turn_number: number;
   readonly model_call_id: string | null;
-  readonly fault?: SimulatedToolFault;
 }
 
 export interface ToolExecutionRecord {

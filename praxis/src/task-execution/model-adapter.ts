@@ -1,11 +1,11 @@
-import type { SimulatedToolFault, ToolDefinition } from "./tool-gateway";
+import type { SimulatedToolFault } from "./fake-tool-gateway";
+import type { ToolDefinition } from "./tool-gateway";
 
 export interface ModelToolCall {
   readonly id: string;
   readonly name: string;
   readonly arguments: Record<string, unknown>;
   readonly version?: string;
-  readonly fault?: SimulatedToolFault;
 }
 
 export interface ModelMessage {

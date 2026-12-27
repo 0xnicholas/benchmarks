@@ -10,15 +10,35 @@ const validator = new Ajv2020({ strict: true, allErrors: true, ownProperties: tr
 export function validateFakeScript(
   document: unknown,
 ): { ok: true; script: FakeScript } | { ok: false; errors: readonly string[] } {
-  if (validator(document)) {
-    return { ok: true, script: document as unknown as FakeScript };
+  if (!validator(document)) {
+    return {
+      ok: false,
+      errors: (validator.errors ?? []).map(
+        (error) => `${error.instancePath || "/"} ${error.message ?? "is invalid"}`,
+      ),
+    };
   }
-  return {
-    ok: false,
-    errors: (validator.errors ?? []).map(
-      (error) => `${error.instancePath || "/"} ${error.message ?? "is invalid"}`,
-    ),
-  };
+  const script = document as unknown as FakeScript;
+  const errors: string[] = [];
+  const seenIds = new Set<string>();
+  script.steps.forEach((step, stepIndex) => {
+    if (step.type !== "response") return;
+    step.tool_calls?.forEach((call, callIndex) => {
+      const location = `/steps/${stepIndex}/tool_calls/${callIndex}`;
+      if (call.fault !== undefined && call.id === undefined) {
+        errors.push(`${location} fault injection requires an explicit tool_call id`);
+      }
+      if (call.id !== undefined) {
+        if (seenIds.has(call.id)) {
+          errors.push(
+            `${location} duplicate tool_call id ${JSON.stringify(call.id)} in fake script`,
+          );
+        }
+        seenIds.add(call.id);
+      }
+    });
+  });
+  return errors.length > 0 ? { ok: false, errors } : { ok: true, script };
 }
 
 export function defaultFakeScript(task: Task, candidate: Candidate): FakeScript {

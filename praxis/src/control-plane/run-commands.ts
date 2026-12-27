@@ -6,13 +6,18 @@ import {
   derivedId,
   PostgresRunStore,
   type RunDetailView,
+  type ToolCallRecordInput,
 } from "../execution-orchestration/run/postgres-run-store";
-import { runCommonAgentLoop } from "../task-execution/agent-loop";
+import {
+  type AgentLoopOutcome,
+  type LoopModelCallRecord,
+  runCommonAgentLoop,
+} from "../task-execution/agent-loop";
 import { FakeCandidateAdapter } from "../task-execution/candidate-adapter";
 import type { FakeScript } from "../task-execution/model-adapter";
 import { defaultFakeScript, validateFakeScript } from "../task-execution/fake-script";
 import { FakeSandboxAdapter } from "../task-execution/fake-sandbox-adapter";
-import { DEFAULT_FAKE_ALLOWED_TOOLS, FakeToolGateway } from "../task-execution/fake-tool-gateway";
+import { FakeToolGateway, type SimulatedToolFault } from "../task-execution/fake-tool-gateway";
 import { loadWorldSnapshot } from "../task-execution/world-snapshot";
 import { withDatabase } from "./database";
 import { type ControlPlaneResult, type ErrorResult, fail, ok } from "./result";
@@ -207,29 +212,30 @@ export async function startRun(
       world,
       snapshot: loadedSnapshot.snapshot,
     });
-    await store.recordSandboxCreated({
-      run_id: planned.run_id,
-      attempt_id: attemptId,
-      sandbox_id: session.sandbox_id,
-      world_id: session.world_id,
-      snapshot_hash: session.snapshot_hash,
-      occurred_at: new Date().toISOString(),
-    });
-    const toolGateway = new FakeToolGateway({
-      sandbox: session,
-      allowedTools: manifest.common_config.tools ?? DEFAULT_FAKE_ALLOWED_TOOLS,
-    });
-
     try {
+      await store.recordSandboxCreated({
+        run_id: planned.run_id,
+        attempt_id: attemptId,
+        sandbox_id: session.sandbox_id,
+        world_id: session.world_id,
+        snapshot_hash: session.snapshot_hash,
+        occurred_at: new Date().toISOString(),
+      });
+      const toolGateway = new FakeToolGateway({
+        sandbox: session,
+        allowedTools: manifest.common_config.tools,
+        faults: collectScriptedToolFaults(script),
+      });
+
       let reportedVersionFingerprint: string | null = null;
-      const outcome = await runCommonAgentLoop({
+      const loopInput = {
         model_id: candidate.model.model_id,
         task_prompt: taskPrompt,
         context_policy: contextPolicy,
         budget: manifest.common_config.budget,
         adapter,
         tool_gateway: toolGateway,
-        on_model_call: async (record) => {
+        on_model_call: async (record: LoopModelCallRecord) => {
           if (record.response !== null) {
             reportedVersionFingerprint = record.response.version_fingerprint;
           }
@@ -244,7 +250,7 @@ export async function startRun(
           });
           return modelCallId;
         },
-        on_tool_call: async (record) => {
+        on_tool_call: async (record: ToolCallRecordInput) => {
           await store.recordToolCall({
             run_id: planned.run_id,
             attempt_id: attemptId,
@@ -252,16 +258,35 @@ export async function startRun(
             ...record,
           });
         },
-      });
+      };
 
-      const collection = await session.collect();
+      let outcome: AgentLoopOutcome;
+      try {
+        outcome = await runCommonAgentLoop(loopInput);
+      } catch (loopError) {
+        try {
+          await store.recordSandboxCollection({
+            run_id: planned.run_id,
+            attempt_id: attemptId,
+            sandbox_id: session.sandbox_id,
+            world_id: session.world_id,
+            snapshot_hash: session.snapshot_hash,
+            collection: await session.collect(),
+            occurred_at: new Date().toISOString(),
+          });
+        } catch {
+          // Preserve the original loop error when partial collection cannot be persisted.
+        }
+        throw loopError;
+      }
+
       await store.recordSandboxCollection({
         run_id: planned.run_id,
         attempt_id: attemptId,
         sandbox_id: session.sandbox_id,
         world_id: session.world_id,
         snapshot_hash: session.snapshot_hash,
-        collection,
+        collection: await session.collect(),
         occurred_at: new Date().toISOString(),
       });
       await store.finishExecution({
@@ -297,6 +322,19 @@ export async function showRun(
     }
     return ok("run.show", describeRun(detail), detail);
   });
+}
+
+function collectScriptedToolFaults(script: FakeScript): ReadonlyMap<string, SimulatedToolFault> {
+  const faults = new Map<string, SimulatedToolFault>();
+  for (const step of script.steps) {
+    if (step.type !== "response") continue;
+    for (const call of step.tool_calls ?? []) {
+      if (call.id !== undefined && call.fault !== undefined) {
+        faults.set(call.id, call.fault);
+      }
+    }
+  }
+  return faults;
 }
 
 function scriptCoversLoop(script: FakeScript, maxModelTurns: number): boolean {

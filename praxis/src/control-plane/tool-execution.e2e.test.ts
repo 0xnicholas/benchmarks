@@ -885,5 +885,107 @@ describe.skipIf(!postgresAvailable)(
         "Partial draft saved to world before turn budget ended.",
       );
     }, 20_000);
+
+    test("requires frozen tool allowlist and snapshot_ref in the manifest schema and unique script tool call ids", async () => {
+      const noTools = frozen(
+        mutate(loadDevFixture(), (copy) => {
+          delete section(copy, "common_config").tools;
+        }),
+      );
+      const noSnapshotRef = frozen(
+        mutate(loadDevFixture(), (copy) => {
+          delete (copy.worlds as Record<string, unknown>[])[0]!.snapshot_ref;
+        }),
+      );
+      const validateFile = (doc: unknown) =>
+        runCli([
+          "manifest",
+          "validate",
+          writeTempFile(JSON.stringify(doc), "validate-target.json"),
+          "--format",
+          "json",
+        ]);
+
+      const toolsResult = await validateFile(noTools);
+      const snapshotResult = await validateFile(noSnapshotRef);
+      expect(toolsResult.exitCode).toBe(1);
+      expect(toolsResult.json).toMatchObject({
+        ok: false,
+        error: {
+          code: "INVALID_MANIFEST",
+          issues: [expect.objectContaining({ path: "/common_config" })],
+        },
+      });
+      expect(snapshotResult.exitCode).toBe(1);
+      expect(snapshotResult.json).toMatchObject({
+        ok: false,
+        error: {
+          code: "INVALID_MANIFEST",
+          issues: [expect.objectContaining({ path: "/worlds/0" })],
+        },
+      });
+
+      const version = "27.1.0";
+      await registerVersion(version, () => {});
+      const planned = await previewRun(version);
+      const duplicateIdsScript = {
+        schema_version: 1,
+        steps: [
+          {
+            type: "response",
+            content: "duplicate ids",
+            usage: { input_tokens: 10, output_tokens: 5 },
+            tool_calls: [
+              { id: "tc-dup", name: "list_files", arguments: {} },
+              { id: "tc-dup", name: "read_file", arguments: { path: "documents/a" } },
+            ],
+          },
+          {
+            type: "response",
+            content: "done",
+            usage: { input_tokens: 10, output_tokens: 5 },
+            final: true,
+          },
+        ],
+      };
+      const dupResult = await startRun(planned.run_id, duplicateIdsScript, version);
+      const dupShown = await runCli(["run", "show", planned.run_id, "--format", "json"]);
+      expect(dupResult.exitCode).toBe(1);
+      expect(dupResult.json).toMatchObject({
+        ok: false,
+        command: "run.start",
+        error: { code: "INVALID_SCRIPT" },
+      });
+      expect(dupShown.exitCode).toBe(1);
+
+      const faultWithoutId = {
+        schema_version: 1,
+        steps: [
+          {
+            type: "response",
+            content: "fault without id",
+            usage: { input_tokens: 10, output_tokens: 5 },
+            tool_calls: [
+              {
+                name: "list_files",
+                arguments: {},
+                fault: { code: "FAKE_TOOL_OUTAGE", message: "outage" },
+              },
+            ],
+          },
+        ],
+      };
+      const plannedOther = await previewRun(
+        version,
+        (run) => run.run_id !== planned.run_id && run.candidate_id === "fake-candidate-alpha",
+      );
+      const faultIdResult = await startRun(plannedOther.run_id, faultWithoutId, version);
+      expect(faultIdResult.exitCode).toBe(1);
+      expect(faultIdResult.json).toMatchObject({
+        ok: false,
+        command: "run.start",
+        error: { code: "INVALID_SCRIPT" },
+      });
+    }, 20_000);
   },
 );

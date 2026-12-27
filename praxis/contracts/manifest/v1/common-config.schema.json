@@ -14,45 +14,39 @@
     "budget",
     "timeouts",
     "retry_policy",
-    "concurrency"
+    "concurrency",
+    "tools"
   ],
   "properties": {
-    "schema_version": {
-      "$ref": "common.schema.json#/$defs/schemaVersion"
-    },
-    "common_config_id": {
-      "$ref": "common.schema.json#/$defs/identifier"
-    },
-    "version": {
-      "$ref": "common.schema.json#/$defs/version"
-    },
-    "disclosure_level": {
-      "$ref": "common.schema.json#/$defs/disclosureLevel"
-    },
-    "content_hash": {
-      "$ref": "common.schema.json#/$defs/contentHash"
-    },
+    "schema_version": { "$ref": "common.schema.json#/$defs/schemaVersion" },
+    "common_config_id": { "$ref": "common.schema.json#/$defs/identifier" },
+    "version": { "$ref": "common.schema.json#/$defs/version" },
+    "disclosure_level": { "$ref": "common.schema.json#/$defs/disclosureLevel" },
+    "content_hash": { "$ref": "common.schema.json#/$defs/contentHash" },
     "context_policy": {
       "type": "object",
       "additionalProperties": false,
-      "required": [
-        "strategy",
-        "max_input_tokens"
-      ],
+      "required": ["strategy", "max_input_tokens"],
       "properties": {
-        "strategy": {
-          "enum": [
-            "keep_recent_turns",
-            "fail_on_overflow"
-          ]
-        },
-        "max_input_tokens": {
-          "type": "integer",
-          "minimum": 64,
-          "maximum": 272000
-        }
+        "strategy": { "enum": ["keep_recent_turns", "fail_on_overflow"] },
+        "max_input_tokens": { "type": "integer", "minimum": 64, "maximum": 272000 }
       },
       "description": "Common context-window policy applied by the agent loop before each model call."
+    },
+    "tools": {
+      "type": "array",
+      "minItems": 0,
+      "uniqueItems": true,
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["name", "version"],
+        "properties": {
+          "name": { "type": "string", "minLength": 1, "maxLength": 128 },
+          "version": { "type": "string", "pattern": "^[0-9]+\\.[0-9]+\\.[0-9]+$" }
+        }
+      },
+      "description": "Versioned fake tools allowed by the frozen common configuration. Requests outside this allowlist are denied and never executed."
     },
     "budget": {
       "type": "object",
@@ -65,110 +59,45 @@
         "max_standardized_cost_usd"
       ],
       "properties": {
-        "max_model_turns": {
-          "type": "integer",
-          "minimum": 1,
-          "maximum": 60
-        },
-        "max_tool_calls": {
-          "type": "integer",
-          "minimum": 1,
-          "maximum": 200
-        },
-        "max_billed_tokens": {
-          "type": "integer",
-          "minimum": 1,
-          "maximum": 3000000
-        },
-        "max_wall_clock_seconds": {
-          "type": "integer",
-          "minimum": 1,
-          "maximum": 3600
-        },
-        "max_standardized_cost_usd": {
-          "type": "number",
-          "exclusiveMinimum": 0,
-          "maximum": 250
-        }
+        "max_model_turns": { "type": "integer", "minimum": 1, "maximum": 60 },
+        "max_tool_calls": { "type": "integer", "minimum": 1, "maximum": 200 },
+        "max_billed_tokens": { "type": "integer", "minimum": 1, "maximum": 3000000 },
+        "max_wall_clock_seconds": { "type": "integer", "minimum": 1, "maximum": 3600 },
+        "max_standardized_cost_usd": { "type": "number", "exclusiveMinimum": 0, "maximum": 250 }
       },
       "description": "Shared hard budget per execution attempt. Upper bounds are the formal configuration; test manifests may freeze lower values."
     },
     "timeouts": {
       "type": "object",
       "additionalProperties": false,
-      "required": [
-        "model_call_seconds",
-        "tool_call_seconds"
-      ],
+      "required": ["model_call_seconds", "tool_call_seconds"],
       "properties": {
-        "model_call_seconds": {
-          "type": "integer",
-          "minimum": 1,
-          "maximum": 600
-        },
-        "tool_call_seconds": {
-          "type": "integer",
-          "minimum": 1,
-          "maximum": 600
-        }
+        "model_call_seconds": { "type": "integer", "minimum": 1, "maximum": 600 },
+        "tool_call_seconds": { "type": "integer", "minimum": 1, "maximum": 600 }
       },
       "description": "Hard timeout for a single model or tool call."
     },
     "retry_policy": {
       "type": "object",
       "additionalProperties": false,
-      "required": [
-        "max_attempts",
-        "retryable_failures",
-        "backoff"
-      ],
+      "required": ["max_attempts", "retryable_failures", "backoff"],
       "properties": {
-        "max_attempts": {
-          "type": "integer",
-          "minimum": 1,
-          "maximum": 2
-        },
+        "max_attempts": { "type": "integer", "minimum": 1, "maximum": 2 },
         "retryable_failures": {
           "type": "array",
           "minItems": 1,
           "uniqueItems": true,
-          "items": {
-            "enum": [
-              "rate_limit",
-              "server_error",
-              "network_interruption",
-              "model_timeout"
-            ]
-          }
+          "items": { "enum": ["rate_limit", "server_error", "network_interruption", "model_timeout"] }
         },
         "backoff": {
           "type": "object",
           "additionalProperties": false,
-          "required": [
-            "base_seconds",
-            "multiplier",
-            "max_seconds",
-            "jitter"
-          ],
+          "required": ["base_seconds", "multiplier", "max_seconds", "jitter"],
           "properties": {
-            "base_seconds": {
-              "type": "number",
-              "exclusiveMinimum": 0
-            },
-            "multiplier": {
-              "type": "number",
-              "minimum": 1
-            },
-            "max_seconds": {
-              "type": "number",
-              "exclusiveMinimum": 0
-            },
-            "jitter": {
-              "enum": [
-                "full_jitter",
-                "equal_jitter"
-              ]
-            }
+            "base_seconds": { "type": "number", "exclusiveMinimum": 0 },
+            "multiplier": { "type": "number", "minimum": 1 },
+            "max_seconds": { "type": "number", "exclusiveMinimum": 0 },
+            "jitter": { "enum": ["full_jitter", "equal_jitter"] }
           }
         }
       },
@@ -177,46 +106,12 @@
     "concurrency": {
       "type": "object",
       "additionalProperties": false,
-      "required": [
-        "global",
-        "per_candidate"
-      ],
+      "required": ["global", "per_candidate"],
       "properties": {
-        "global": {
-          "type": "integer",
-          "minimum": 1
-        },
-        "per_candidate": {
-          "type": "integer",
-          "minimum": 1
-        }
+        "global": { "type": "integer", "minimum": 1 },
+        "per_candidate": { "type": "integer", "minimum": 1 }
       },
       "description": "Scheduling caps frozen for the whole plan. Defaults are 12 global and 4 per candidate; an operator may freeze other values before the plan starts, never during execution."
-    },
-    "tools": {
-      "type": "array",
-      "minItems": 0,
-      "uniqueItems": true,
-      "items": {
-        "type": "object",
-        "additionalProperties": false,
-        "required": [
-          "name",
-          "version"
-        ],
-        "properties": {
-          "name": {
-            "type": "string",
-            "minLength": 1,
-            "maxLength": 128
-          },
-          "version": {
-            "type": "string",
-            "pattern": "^[0-9]+\\.[0-9]+\\.[0-9]+$"
-          }
-        }
-      },
-      "description": "Versioned fake tools allowed by the frozen common configuration. Requests outside this allowlist are denied and never executed."
     }
   }
 }

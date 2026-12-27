@@ -58,10 +58,9 @@ export interface AgentLoopInput {
 export async function runCommonAgentLoop(input: AgentLoopInput): Promise<AgentLoopOutcome> {
   const working: ModelMessage[] = [{ role: "user", content: input.task_prompt }];
   let billedTokens = 0;
-  let toolCallsUsed = 0;
   let budgetStop: string | null = null;
 
-  turnLoop: for (let turn = 1; turn <= input.budget.max_model_turns; turn += 1) {
+  for (let turn = 1; turn <= input.budget.max_model_turns; turn += 1) {
     if (billedTokens >= input.budget.max_billed_tokens) {
       budgetStop = "max_billed_tokens";
       break;
@@ -153,11 +152,6 @@ export async function runCommonAgentLoop(input: AgentLoopInput): Promise<AgentLo
     });
 
     for (const call of requestedTools) {
-      if (toolCallsUsed >= input.budget.max_tool_calls) {
-        budgetStop = "max_tool_calls";
-        break turnLoop;
-      }
-      toolCallsUsed += 1;
       const outcome = await input.tool_gateway!.execute({
         tool_call_id: call.id,
         name: call.name,
@@ -165,7 +159,6 @@ export async function runCommonAgentLoop(input: AgentLoopInput): Promise<AgentLo
         turn_number: turn,
         model_call_id: modelCallId,
         ...(call.version !== undefined ? { version: call.version } : {}),
-        ...(call.fault !== undefined ? { fault: call.fault } : {}),
       });
       await input.on_tool_call?.(outcome);
       working.push({

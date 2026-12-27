@@ -4,7 +4,7 @@ import type { World } from "../evaluation-definition/manifest/types";
 import type { SandboxSession } from "./sandbox-adapter";
 import { FakeSandboxAdapter } from "./fake-sandbox-adapter";
 import type { AllowedTool, ToolCallInvocation, ToolGateway } from "./tool-gateway";
-import { FakeToolGateway } from "./fake-tool-gateway";
+import { FakeToolGateway, type SimulatedToolFault } from "./fake-tool-gateway";
 
 const world: World = {
   schema_version: 1,
@@ -13,6 +13,7 @@ const world: World = {
   disclosure_level: "public",
   content_hash: `sha256:${"3".repeat(64)}`,
   snapshot_hash: `sha256:${"4".repeat(64)}`,
+  snapshot_ref: "worlds/tool-contract-world.snapshot.json",
 };
 
 const snapshot = {
@@ -32,7 +33,10 @@ interface GatewayHarness {
 
 export function runToolGatewayContract(
   name: string,
-  makeHarness: (allowed: readonly AllowedTool[]) => Promise<GatewayHarness>,
+  makeHarness: (
+    allowed: readonly AllowedTool[],
+    faults?: ReadonlyMap<string, SimulatedToolFault>,
+  ) => Promise<GatewayHarness>,
 ) {
   const allV1: readonly AllowedTool[] = [
     { name: "list_files", version: "1.0.0" },
@@ -147,7 +151,10 @@ export function runToolGatewayContract(
     });
 
     test("records schema validation failures, domain tool errors and simulated faults in order", async () => {
-      const { gateway, session } = await makeHarness(allV1);
+      const { gateway, session } = await makeHarness(
+        allV1,
+        new Map([["tc-3", { code: "FAKE_TOOL_OUTAGE", message: "simulated fake tool outage" }]]),
+      );
 
       const badArgs = await gateway.execute(
         invoke("tc-1", "read_file", { path: 42 }, { turn_number: 1 }),
@@ -160,10 +167,7 @@ export function runToolGatewayContract(
           "tc-3",
           "write_file",
           { path: "deliverables/faulted.md", content: "must not persist" },
-          {
-            turn_number: 3,
-            fault: { code: "FAKE_TOOL_OUTAGE", message: "simulated fake tool outage" },
-          },
+          { turn_number: 3 },
         ),
       );
 
@@ -195,12 +199,15 @@ export function runToolGatewayContract(
   });
 }
 
-runToolGatewayContract("FakeToolGateway", async (allowed) => {
+runToolGatewayContract("FakeToolGateway", async (allowed, faults) => {
   const session = await new FakeSandboxAdapter().createSession({
     run_id: "run_tool_contract",
     attempt_id: "attempt_tool_contract",
     world,
     snapshot,
   });
-  return { gateway: new FakeToolGateway({ sandbox: session, allowedTools: allowed }), session };
+  return {
+    gateway: new FakeToolGateway({ sandbox: session, allowedTools: allowed, faults }),
+    session,
+  };
 });

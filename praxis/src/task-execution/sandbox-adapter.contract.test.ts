@@ -10,6 +10,7 @@ const world: World = {
   disclosure_level: "public",
   content_hash: `sha256:${"1".repeat(64)}`,
   snapshot_hash: `sha256:${"2".repeat(64)}`,
+  snapshot_ref: "worlds/contract-world.snapshot.json",
 };
 
 function makeSnapshot() {

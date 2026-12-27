@@ -9,13 +9,15 @@ export type LoadedWorldSnapshot =
   | { readonly ok: true; readonly snapshot: unknown }
   | {
       readonly ok: false;
-      readonly code: "WORLD_SNAPSHOT_UNAVAILABLE" | "WORLD_SNAPSHOT_HASH_MISMATCH";
+      readonly code:
+        | "WORLD_SNAPSHOT_UNAVAILABLE"
+        | "WORLD_SNAPSHOT_HASH_MISMATCH"
+        | "WORLD_SNAPSHOT_INVALID";
       readonly message: string;
     };
 
 export function loadWorldSnapshot(world: World): LoadedWorldSnapshot {
-  const ref =
-    world.snapshot_ref ?? `fixtures/dev-synthetic-v1/worlds/${world.world_id}.snapshot.json`;
+  const ref = world.snapshot_ref;
   const resolved = path.isAbsolute(ref) ? ref : path.resolve(PRAXIS_ROOT, ref);
 
   let raw: Buffer;
@@ -46,7 +48,7 @@ export function loadWorldSnapshot(world: World): LoadedWorldSnapshot {
     const message = error instanceof Error ? error.message : String(error);
     return {
       ok: false,
-      code: "WORLD_SNAPSHOT_UNAVAILABLE",
+      code: "WORLD_SNAPSHOT_INVALID",
       message: `world snapshot for ${world.world_id} is not valid JSON: ${message}`,
     };
   }
@@ -56,7 +58,7 @@ export function loadWorldSnapshot(world: World): LoadedWorldSnapshot {
     if (declaredId !== undefined && declaredId !== world.world_id) {
       return {
         ok: false,
-        code: "WORLD_SNAPSHOT_HASH_MISMATCH",
+        code: "WORLD_SNAPSHOT_INVALID",
         message: `world snapshot at ${resolved} declares world_id ${JSON.stringify(declaredId)} but manifest world is ${world.world_id}`,
       };
     }

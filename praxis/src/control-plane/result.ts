@@ -22,6 +22,7 @@ export type ErrorCode =
   | "UNSUPPORTED_ADAPTER"
   | "WORLD_SNAPSHOT_UNAVAILABLE"
   | "WORLD_SNAPSHOT_HASH_MISMATCH"
+  | "WORLD_SNAPSHOT_INVALID"
   | "STORAGE_ERROR";
 
 export interface OkResult<T> {

@@ -15,10 +15,15 @@ CREATE TABLE tool_calls (
     duration_ms    double precision  NOT NULL CHECK (duration_ms >= 0),
     created_at     timestamptz       NOT NULL,
     PRIMARY KEY (attempt_id, sequence),
+    UNIQUE (attempt_id, tool_call_id),
     FOREIGN KEY (run_id, attempt_id) REFERENCES attempts (run_id, attempt_id)
 );
 
 CREATE INDEX tool_calls_run_id_idx ON tool_calls (run_id);
+
+CREATE TRIGGER tool_calls_append_only
+    BEFORE UPDATE OR DELETE ON tool_calls
+    FOR EACH ROW EXECUTE FUNCTION reject_run_event_mutation();
 
 CREATE TABLE attempt_sandbox_outcomes (
     attempt_id      text          PRIMARY KEY,

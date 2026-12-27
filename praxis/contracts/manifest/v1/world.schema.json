@@ -11,36 +11,22 @@
     "version",
     "disclosure_level",
     "content_hash",
-    "snapshot_hash"
+    "snapshot_hash",
+    "snapshot_ref"
   ],
   "properties": {
-    "schema_version": {
-      "$ref": "common.schema.json#/$defs/schemaVersion"
-    },
-    "world_id": {
-      "$ref": "common.schema.json#/$defs/identifier"
-    },
-    "version": {
-      "$ref": "common.schema.json#/$defs/version"
-    },
-    "disclosure_level": {
-      "$ref": "common.schema.json#/$defs/disclosureLevel"
-    },
-    "content_hash": {
-      "$ref": "common.schema.json#/$defs/contentHash"
-    },
-    "snapshot_hash": {
-      "$ref": "common.schema.json#/$defs/contentHash"
-    },
-    "description": {
-      "type": "string",
-      "maxLength": 1024
-    },
+    "schema_version": { "$ref": "common.schema.json#/$defs/schemaVersion" },
+    "world_id": { "$ref": "common.schema.json#/$defs/identifier" },
+    "version": { "$ref": "common.schema.json#/$defs/version" },
+    "disclosure_level": { "$ref": "common.schema.json#/$defs/disclosureLevel" },
+    "content_hash": { "$ref": "common.schema.json#/$defs/contentHash" },
+    "snapshot_hash": { "$ref": "common.schema.json#/$defs/contentHash" },
     "snapshot_ref": {
       "type": "string",
       "minLength": 1,
       "maxLength": 1024,
       "description": "Path to the frozen world snapshot JSON file (absolute, or relative to the Praxis package root). Materialised bytes are verified against snapshot_hash."
-    }
+    },
+    "description": { "type": "string", "maxLength": 1024 }
   }
 }
