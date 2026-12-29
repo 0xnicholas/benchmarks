@@ -8,6 +8,8 @@ export type CommandName =
   | "plan.preview"
   | "run.start"
   | "run.show"
+  | "cost.show"
+  | "cost.recompute"
   | "evidence.seal"
   | "evidence.verify"
   | "db.migrate";
@@ -29,6 +31,7 @@ export type ErrorCode =
   | "EVIDENCE_NOT_SEALED"
   | "EVIDENCE_SEAL_FAILED"
   | "EVIDENCE_VERIFICATION_FAILED"
+  | "PRICE_SNAPSHOT_MISMATCH"
   | "STORAGE_ERROR";
 
 export interface OkResult<T> {
@@ -77,7 +80,9 @@ Usage:
   praxis plan preview <manifest_id> --version <version>    Preview the deterministic run plan of a registered manifest
   praxis run start <manifest_id> --version <version> --run-id <planned_run_id> [--script <fake-script.json>]
                                                           Start one planned fake-adapter run and execute Attempt 1
-  praxis run show <run_id>                                Show a run record, attempts, tool calls, sandbox outcomes, deliverables and ordered run events
+  praxis run show <run_id>                                Show a run record, attempts, tool calls, sandbox outcomes, deliverables, cost summaries, raw usage events and ordered run events
+  praxis cost show <run_id>                               Show raw usage events, price sources, standardized costs and cost integrity status for a run
+  praxis cost recompute <run_id>                          Recompute call, attempt and run standardized costs from raw usage events and the frozen price snapshot
   praxis evidence seal <run_id>                           Seal a terminal run's events, trace, deliverables and hashes into immutable content-addressed artifacts
   praxis evidence verify <run_id>                         Verify a sealed run evidence manifest and all referenced artifact and event hashes
   praxis db migrate                                       Apply pending database migrations

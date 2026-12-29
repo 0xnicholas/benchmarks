@@ -141,6 +141,13 @@ export interface PriceEntry {
   readonly output_price: number;
 }
 
+export interface ToolPriceEntry {
+  readonly tool_name: string;
+  readonly version?: string;
+  readonly billing_unit: "per_call" | "per_second";
+  readonly price: number;
+}
+
 export interface PriceSnapshot extends ComponentBase {
   readonly price_snapshot_id: string;
   readonly version: string;
@@ -148,6 +155,7 @@ export interface PriceSnapshot extends ComponentBase {
   readonly effective_date: string;
   readonly source: string;
   readonly entries: readonly PriceEntry[];
+  readonly tool_entries?: readonly ToolPriceEntry[];
 }
 
 export interface EvidenceSchema extends ComponentBase {

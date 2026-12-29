@@ -22,17 +22,18 @@ export class FakeModelAdapter implements ModelAdapter {
     this.#defaultVersionFingerprint = options.defaultVersionFingerprint;
   }
 
-  complete(request: ModelRequest): Promise<ModelResponse> {
+  async complete(request: ModelRequest): Promise<ModelResponse> {
     const step = this.#script.steps[this.#cursor];
     this.#cursor += 1;
     if (step === undefined) {
-      return Promise.reject(
-        new Error(
-          `fake script exhausted after ${this.#script.steps.length} step(s) for ${request.model_id}`,
-        ),
+      throw new Error(
+        `fake script exhausted after ${this.#script.steps.length} step(s) for ${request.model_id}`,
       );
     }
-    return Promise.resolve(resolveStep(step, this.#cursor, this.#fingerprint()));
+    if (step.type === "response" && step.delay_ms !== undefined && step.delay_ms > 0) {
+      await new Promise((resolve) => setTimeout(resolve, step.delay_ms));
+    }
+    return resolveStep(step, this.#cursor, this.#fingerprint());
   }
 
   #fingerprint(): string {
@@ -50,6 +51,7 @@ export function resolveStep(
       step.failure_class,
       step.message,
       step.request_id ?? `fake_req_${sequence}`,
+      step.usage ?? null,
     );
   }
   const toolCalls = (step.tool_calls ?? []).map((call, index) => ({
@@ -63,7 +65,7 @@ export function resolveStep(
     final: step.final ?? toolCalls.length === 0,
     version_fingerprint: versionFingerprint,
     provider_request_id: step.request_id ?? `fake_req_${sequence}`,
-    usage: { ...step.usage },
+    usage: step.usage === null ? null : { ...step.usage },
     deliverables: (step.deliverables ?? []).map((item) => ({ ...item })),
     ...(toolCalls.length > 0 ? { tool_calls: toolCalls } : {}),
   };

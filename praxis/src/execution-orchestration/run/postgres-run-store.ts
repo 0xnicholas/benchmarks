@@ -1,5 +1,10 @@
 import { createHash } from "node:crypto";
 import type { JSONValue, Sql, TransactionSql } from "postgres";
+import { emptyCostSummary, normalizeTokenUsage } from "../../cost-ledger/pricing";
+import { toUsageEventView, type CostUsageEventRow } from "../../cost-ledger/postgres-cost-ledger";
+import type { CostStatus, CostSummary, UsageEventView } from "../../cost-ledger/types";
+
+export type { CostStatus };
 
 export const INFORMAL_RUN_NOTICE =
   "Informal synthetic development run output; not a formal evaluation result.";
@@ -9,7 +14,6 @@ export const INFORMAL_DELIVERABLE_NOTICE =
 export type ExecutionStatus = "running" | "succeeded" | "failed";
 export type ValidityStatus = "valid" | "pending_approval" | "invalid";
 export type ScoringStatus = "pending" | "scored";
-export type CostStatus = "pending_aggregation" | "measured" | "estimated" | "missing";
 
 export interface FailureView {
   readonly kind: string;
@@ -39,7 +43,11 @@ export interface ModelCallRecordInput {
     readonly content: string;
     readonly version_fingerprint: string;
     readonly provider_request_id: string;
-    readonly usage: { readonly input_tokens: number; readonly output_tokens: number };
+    readonly usage: {
+      readonly input_tokens: number;
+      readonly output_tokens: number;
+      readonly source?: "provider" | "estimated";
+    } | null;
     readonly deliverables: readonly {
       readonly name: string;
       readonly media_type: string;
@@ -50,6 +58,11 @@ export interface ModelCallRecordInput {
     readonly failure_class: string;
     readonly message: string;
     readonly provider_request_id: string | null;
+    readonly usage?: {
+      readonly input_tokens: number;
+      readonly output_tokens: number;
+      readonly source?: "provider" | "estimated";
+    } | null;
   } | null;
 }
 
@@ -84,6 +97,7 @@ export interface RunRecordView {
   readonly validity_status: ValidityStatus;
   readonly scoring_status: ScoringStatus;
   readonly cost_status: CostStatus;
+  readonly cost: CostSummary;
   readonly stop_reason: string | null;
   readonly failure: FailureView | null;
   readonly started_at: string;
@@ -101,7 +115,11 @@ export interface ModelCallView {
   readonly status: "succeeded" | "transport_error";
   readonly request_messages: readonly MessageView[];
   readonly response_content: string | null;
-  readonly usage: { readonly input_tokens: number; readonly output_tokens: number } | null;
+  readonly usage: {
+    readonly input_tokens: number;
+    readonly output_tokens: number;
+    readonly source?: "provider" | "estimated";
+  } | null;
   readonly error: {
     readonly failure_class: string;
     readonly message: string;
@@ -218,9 +236,12 @@ export interface AttemptView {
   };
   readonly started_at: string;
   readonly finished_at: string | null;
+  readonly cost_status: CostStatus;
+  readonly cost: CostSummary;
   readonly model_calls: readonly ModelCallView[];
   readonly deliverables: readonly DeliverableView[];
   readonly tool_calls: readonly ToolCallView[];
+  readonly usage_events: readonly UsageEventView[];
   readonly sandbox: SandboxOutcomeView | null;
 }
 
@@ -294,6 +315,7 @@ interface RunRow {
   readonly validity_status: ValidityStatus;
   readonly scoring_status: ScoringStatus;
   readonly cost_status: CostStatus;
+  readonly cost_summary: CostSummary | null;
   readonly stop_reason: string | null;
   readonly failure: FailureView | null;
   readonly started_at: Date | string;
@@ -311,6 +333,8 @@ interface AttemptRow {
   readonly adapter_version: string;
   readonly expected_version_fingerprint: string;
   readonly reported_version_fingerprint: string | null;
+  readonly cost_status: CostStatus;
+  readonly cost_summary: CostSummary | null;
   readonly started_at: Date | string;
   readonly finished_at: Date | string | null;
 }
@@ -326,7 +350,11 @@ interface ModelCallRow {
   readonly status: "succeeded" | "transport_error";
   readonly request_messages: MessageView[];
   readonly response_content: string | null;
-  readonly usage: { input_tokens: number; output_tokens: number } | null;
+  readonly usage: {
+    input_tokens: number;
+    output_tokens: number;
+    source?: "provider" | "estimated";
+  } | null;
   readonly error: ModelCallView["error"];
   readonly created_at: Date | string;
 }
@@ -407,8 +435,11 @@ export class PostgresRunStore {
       SELECT * FROM tool_calls WHERE run_id = ${runId} ORDER BY attempt_id, sequence`;
     const sandboxOutcomes = await this.#sql<SandboxOutcomeRow[]>`
       SELECT * FROM attempt_sandbox_outcomes WHERE run_id = ${runId}`;
+    const usageRows = await this.#sql<CostUsageEventRow[]>`
+      SELECT * FROM cost_usage_events WHERE run_id = ${runId} ORDER BY occurred_at, call_sequence, usage_event_id`;
     const events = await this.#sql<EventRow[]>`
       SELECT * FROM run_events WHERE run_id = ${runId} ORDER BY sequence`;
+    const usageEvents = usageRows.map(toUsageEventView);
 
     return {
       run: {
@@ -442,6 +473,7 @@ export class PostgresRunStore {
         validity_status: row.validity_status,
         scoring_status: row.scoring_status,
         cost_status: row.cost_status,
+        cost: row.cost_summary ?? emptyCostSummary("USD"),
         stop_reason: row.stop_reason,
         failure: row.failure,
         started_at: toIso(row.started_at),
@@ -462,6 +494,9 @@ export class PostgresRunStore {
         },
         started_at: toIso(attempt.started_at),
         finished_at: attempt.finished_at === null ? null : toIso(attempt.finished_at),
+        cost_status: attempt.cost_status,
+        cost: attempt.cost_summary ?? emptyCostSummary("USD"),
+        usage_events: usageEvents.filter((event) => event.attempt_id === attempt.attempt_id),
         model_calls: calls
           .filter((call) => call.attempt_id === attempt.attempt_id)
           .map((call) => ({
@@ -604,6 +639,15 @@ export class PostgresRunStore {
     } & ModelCallRecordInput,
   ): Promise<void> {
     const response = input.response;
+    const usageTokens = response === null ? null : normalizeTokenUsage(response.usage);
+    const normalizedUsage =
+      usageTokens !== null && usageTokens.ok
+        ? {
+            input_tokens: usageTokens.inputTokens,
+            output_tokens: usageTokens.outputTokens,
+            ...(response?.usage?.source !== undefined ? { source: response.usage.source } : {}),
+          }
+        : null;
     await this.#sql.begin(async (tx) => {
       await tx`SELECT run_id FROM task_runs WHERE run_id = ${input.run_id} FOR UPDATE`;
       await tx`
@@ -617,8 +661,8 @@ export class PostgresRunStore {
           ${response !== null ? "succeeded" : "transport_error"},
           ${tx.json(input.request_messages as unknown as JSONValue)},
           ${response?.content ?? null},
-          ${response === null ? null : tx.json({ ...response.usage } as unknown as JSONValue)},
-          ${input.error === null ? null : tx.json(input.error as unknown as JSONValue)},
+          ${normalizedUsage === null ? null : tx.json(normalizedUsage as unknown as JSONValue)},
+          ${input.error === null ? null : tx.json(modelCallErrorJson(input.error))},
           ${input.occurred_at}
         )`;
 
@@ -655,7 +699,9 @@ export class PostgresRunStore {
           attempt_id: input.attempt_id,
           turn_number: input.turn_number,
           status: response !== null ? "succeeded" : "transport_error",
-          ...(response !== null ? { usage: response.usage } : { error: input.error }),
+          ...(response !== null
+            ? { usage: normalizedUsage }
+            : { error: input.error === null ? null : modelCallErrorJson(input.error) }),
         },
       });
       for (const deliverable of deliverables) {
@@ -858,7 +904,6 @@ export class PostgresRunStore {
         SET execution_status = ${input.execution_status},
             validity_status = ${input.validity_status},
             scoring_status = 'pending',
-            cost_status = 'pending_aggregation',
             stop_reason = ${input.stop_reason},
             failure = ${input.failure === null ? null : tx.json(input.failure as unknown as JSONValue)},
             finished_at = ${input.finished_at}
@@ -874,6 +919,8 @@ export class PostgresRunStore {
           stop_reason: input.stop_reason,
         },
       });
+      const [currentRun] = await tx<{ cost_status: CostStatus }[]>`
+        SELECT cost_status FROM task_runs WHERE run_id = ${input.run_id}`;
       await appendEvent(tx, {
         run_id: input.run_id,
         attempt_id: null,
@@ -884,7 +931,7 @@ export class PostgresRunStore {
           execution_status: input.execution_status,
           validity_status: input.validity_status,
           scoring_status: "pending",
-          cost_status: "pending_aggregation",
+          cost_status: currentRun?.cost_status ?? "pending_aggregation",
           stop_reason: input.stop_reason,
         },
       });
@@ -909,6 +956,14 @@ async function appendEvent(
   await db`
     INSERT INTO run_events (run_id, sequence, attempt_id, event_type, occurred_at, data)
     VALUES (${event.run_id}, ${sequence}, ${event.attempt_id}, ${event.event_type}, ${event.occurred_at}, ${db.json(event.data as JSONValue)})`;
+}
+
+function modelCallErrorJson(error: NonNullable<ModelCallRecordInput["error"]>): JSONValue {
+  return {
+    failure_class: error.failure_class,
+    message: error.message,
+    provider_request_id: error.provider_request_id,
+  } as unknown as JSONValue;
 }
 
 export function derivedId(prefix: string, seed: string): string {

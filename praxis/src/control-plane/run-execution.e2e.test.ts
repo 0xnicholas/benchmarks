@@ -255,7 +255,7 @@ describe.skipIf(!postgresAvailable)("control plane: single fake model run on Pos
       execution_status: "succeeded",
       validity_status: "valid",
       scoring_status: "pending",
-      cost_status: "pending_aggregation",
+      cost_status: "measured",
       stop_reason: "model_stopped",
       failure: null,
     });
@@ -381,7 +381,7 @@ describe.skipIf(!postgresAvailable)("control plane: single fake model run on Pos
       execution_status: "failed",
       validity_status: "valid",
       scoring_status: "pending",
-      cost_status: "pending_aggregation",
+      cost_status: "missing",
       stop_reason: "transport_error",
       failure: {
         kind: "transport_error",
@@ -447,7 +447,7 @@ describe.skipIf(!postgresAvailable)("control plane: single fake model run on Pos
       data: {
         execution_status: "failed",
         scoring_status: "pending",
-        cost_status: "pending_aggregation",
+        cost_status: "missing",
       },
     });
 
@@ -507,7 +507,7 @@ describe.skipIf(!postgresAvailable)("control plane: single fake model run on Pos
     expect(text.exitCode).toBe(0);
     expect(text.stderr).toBe("");
     expect(text.stdout).toContain(
-      "execution=succeeded validity=valid scoring=pending cost=pending_aggregation",
+      "execution=succeeded validity=valid scoring=pending cost=measured",
     );
     expect(text.stdout).toContain(alphaFirstDetail.run.blinded_candidate_id);
   });
@@ -576,7 +576,7 @@ describe.skipIf(!postgresAvailable)("control plane: single fake model run on Pos
       execution_status: "failed",
       validity_status: "valid",
       scoring_status: "pending",
-      cost_status: "pending_aggregation",
+      cost_status: "measured",
       stop_reason: "budget_exhausted",
     });
     const calls = detail.attempts[0]!.model_calls;

@@ -4,7 +4,7 @@
   "manifest_version": "1.0.0",
   "formality": "informal",
   "disclosure_level": "public",
-  "content_hash": "sha256:3548dacf5abfbf49329c4a25ec5dad81b6f29ccfc39844ff0f1bdaec1fbb0e6d",
+  "content_hash": "sha256:a1465b6aeb01841cc2c1dda4453f53c39984f5fa75c7f1fb5992b4bff39a4821",
   "task_set": {
     "schema_version": 1,
     "task_set_id": "dev-synthetic-task-set",
@@ -104,13 +104,34 @@
       "max_input_tokens": 272000
     },
     "tools": [
-      { "name": "list_files", "version": "1.0.0" },
-      { "name": "read_file", "version": "1.0.0" },
-      { "name": "write_file", "version": "1.0.0" },
-      { "name": "read_inbox", "version": "1.0.0" },
-      { "name": "send_message", "version": "1.0.0" },
-      { "name": "update_record", "version": "1.0.0" },
-      { "name": "submit_deliverable", "version": "1.0.0" }
+      {
+        "name": "list_files",
+        "version": "1.0.0"
+      },
+      {
+        "name": "read_file",
+        "version": "1.0.0"
+      },
+      {
+        "name": "write_file",
+        "version": "1.0.0"
+      },
+      {
+        "name": "read_inbox",
+        "version": "1.0.0"
+      },
+      {
+        "name": "send_message",
+        "version": "1.0.0"
+      },
+      {
+        "name": "update_record",
+        "version": "1.0.0"
+      },
+      {
+        "name": "submit_deliverable",
+        "version": "1.0.0"
+      }
     ]
   },
   "candidates": [
@@ -173,7 +194,7 @@
     "price_snapshot_id": "dev-synthetic-price-snapshot",
     "version": "1.0.0",
     "disclosure_level": "public",
-    "content_hash": "sha256:d996aeabdf48ef9d51f857dfa792b50265c0773b605041f027952b5777120cdd",
+    "content_hash": "sha256:2a5a16128df2b786f61bb429eb89eee5d3333f7c94f124e5fee085a8866409b9",
     "currency": "USD",
     "effective_date": "2026-12-26",
     "source": "Synthetic fixture prices for fake adapters; not real provider pricing.",
@@ -193,6 +214,50 @@
         "billing_unit": "per_million_tokens",
         "input_price": 1.5,
         "output_price": 3
+      }
+    ],
+    "tool_entries": [
+      {
+        "tool_name": "list_files",
+        "version": "1.0.0",
+        "billing_unit": "per_call",
+        "price": 0
+      },
+      {
+        "tool_name": "read_file",
+        "version": "1.0.0",
+        "billing_unit": "per_call",
+        "price": 0
+      },
+      {
+        "tool_name": "write_file",
+        "version": "1.0.0",
+        "billing_unit": "per_call",
+        "price": 0
+      },
+      {
+        "tool_name": "read_inbox",
+        "version": "1.0.0",
+        "billing_unit": "per_call",
+        "price": 0
+      },
+      {
+        "tool_name": "send_message",
+        "version": "1.0.0",
+        "billing_unit": "per_call",
+        "price": 0
+      },
+      {
+        "tool_name": "update_record",
+        "version": "1.0.0",
+        "billing_unit": "per_call",
+        "price": 0
+      },
+      {
+        "tool_name": "submit_deliverable",
+        "version": "1.0.0",
+        "billing_unit": "per_call",
+        "price": 0
       }
     ]
   },
