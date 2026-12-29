@@ -168,6 +168,7 @@ export async function verifyRunEvidenceCommand(
       disclosureLevel: registered?.identity.disclosure_level,
       manifestContentHash: registered?.identity.content_hash,
       priceSnapshotContentHash: registered?.document.price_snapshot.content_hash,
+      priceSnapshot: registered?.document.price_snapshot,
       store,
     });
 

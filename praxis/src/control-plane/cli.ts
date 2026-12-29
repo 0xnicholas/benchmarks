@@ -4,6 +4,7 @@ import { registerManifestFile, showManifest, validateManifestFile } from "./mani
 import { previewRunPlan } from "./plan-commands";
 import { sealRunEvidence, verifyRunEvidenceCommand } from "./evidence-commands";
 import { showRun, startRun } from "./run-commands";
+import { recomputeRunCost, showRunCost } from "./cost-commands";
 import { type ControlPlaneResult, USAGE, usage } from "./result";
 
 export interface CliIo {
@@ -120,6 +121,16 @@ async function dispatch(parsed: ParsedArguments): Promise<ControlPlaneResult> {
     return target === undefined
       ? usage("run show requires a run id")
       : showRun(target, parsed.databaseUrl);
+  }
+  if (command === "cost show") {
+    return target === undefined
+      ? usage("cost show requires a run id")
+      : showRunCost(target, parsed.databaseUrl);
+  }
+  if (command === "cost recompute") {
+    return target === undefined
+      ? usage("cost recompute requires a run id")
+      : recomputeRunCost(target, parsed.databaseUrl);
   }
   if (command === "evidence seal") {
     return target === undefined

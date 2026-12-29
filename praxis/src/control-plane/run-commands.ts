@@ -1,3 +1,4 @@
+import { PostgresCostLedger } from "../cost-ledger/postgres-cost-ledger";
 import { PostgresManifestRegistry } from "../evaluation-definition/manifest/postgres-registry";
 import { validateManifest } from "../evaluation-definition/manifest/validate";
 import { buildRunPlan } from "../execution-orchestration/plan/run-plan";
@@ -227,6 +228,22 @@ export async function startRun(
         faults: collectScriptedToolFaults(script),
       });
 
+      const costLedger = new PostgresCostLedger(sql);
+      const markCostFault = async (cause: unknown): Promise<void> => {
+        const message = cause instanceof Error ? cause.message : String(cause);
+        try {
+          await costLedger.markCollectionFailure({
+            run_id: planned.run_id,
+            attempt_id: attemptId,
+            occurred_at: new Date().toISOString(),
+            currency: manifest.price_snapshot.currency,
+            message,
+          });
+        } catch {
+          // Cost faults must never propagate into execution, validity or scoring state.
+        }
+      };
+
       let reportedVersionFingerprint: string | null = null;
       const loopInput = {
         model_id: candidate.model.model_id,
@@ -240,23 +257,61 @@ export async function startRun(
             reportedVersionFingerprint = record.response.version_fingerprint;
           }
           const modelCallId = derivedId("call", `${attemptId}:${record.turn_number}`);
+          const occurredAt = new Date().toISOString();
           await store.recordModelCall({
             run_id: planned.run_id,
             attempt_id: attemptId,
             model_id: candidate.model.model_id,
             model_call_id: modelCallId,
-            occurred_at: new Date().toISOString(),
+            occurred_at: occurredAt,
             ...record,
           });
+          try {
+            await costLedger.recordModelUsage({
+              run_id: planned.run_id,
+              attempt_id: attemptId,
+              model_call_id: modelCallId,
+              turn_number: record.turn_number,
+              candidate_id: candidate.candidate_id,
+              model_id: candidate.model.model_id,
+              call_status: record.response !== null ? "succeeded" : "transport_error",
+              provider_request_id:
+                record.response?.provider_request_id ?? record.error?.provider_request_id ?? null,
+              raw_usage:
+                record.response !== null ? record.response.usage : (record.error?.usage ?? null),
+              occurred_at: occurredAt,
+              price_snapshot: manifest.price_snapshot,
+            });
+          } catch (costError) {
+            await markCostFault(costError);
+          }
           return modelCallId;
         },
         on_tool_call: async (record: ToolCallRecordInput) => {
+          const occurredAt = new Date().toISOString();
           await store.recordToolCall({
             run_id: planned.run_id,
             attempt_id: attemptId,
-            occurred_at: new Date().toISOString(),
+            occurred_at: occurredAt,
             ...record,
           });
+          try {
+            await costLedger.recordToolUsage({
+              run_id: planned.run_id,
+              attempt_id: attemptId,
+              tool_call_id: record.tool_call_id,
+              tool_sequence: record.sequence,
+              candidate_id: candidate.candidate_id,
+              tool_name: record.name,
+              tool_version: record.version,
+              call_status: record.status,
+              raw_usage: { duration_ms: record.duration_ms },
+              occurred_at: occurredAt,
+              price_snapshot: manifest.price_snapshot,
+            });
+          } catch (costError) {
+            await markCostFault(costError);
+          }
         },
       };
 
@@ -289,6 +344,13 @@ export async function startRun(
         collection: await session.collect(),
         occurred_at: new Date().toISOString(),
       });
+      try {
+        await costLedger.refreshSummaries(planned.run_id, manifest.price_snapshot.currency, {
+          terminal: true,
+        });
+      } catch (costError) {
+        await markCostFault(costError);
+      }
       await store.finishExecution({
         run_id: planned.run_id,
         attempt_id: attemptId,

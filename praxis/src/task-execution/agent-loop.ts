@@ -10,6 +10,7 @@ import {
   type ModelAdapter,
   type ModelMessage,
   type ModelResponse,
+  type ModelUsage,
   type TransportFailureClass,
 } from "./model-adapter";
 import type { ToolExecutionRecord, ToolGateway } from "./tool-gateway";
@@ -41,6 +42,7 @@ export interface LoopModelCallRecord {
     readonly failure_class: TransportFailureClass;
     readonly message: string;
     readonly provider_request_id: string | null;
+    readonly usage?: ModelUsage | null;
   } | null;
 }
 
@@ -96,6 +98,7 @@ export async function runCommonAgentLoop(input: AgentLoopInput): Promise<AgentLo
             failure_class: error.failure_class,
             message: error.message,
             provider_request_id: error.provider_request_id,
+            usage: error.usage,
           },
         });
         return {
@@ -125,7 +128,15 @@ export async function runCommonAgentLoop(input: AgentLoopInput): Promise<AgentLo
       response,
       error: null,
     });
-    billedTokens += response.usage.input_tokens + response.usage.output_tokens;
+    if (response.usage !== null) {
+      const inputTokens = Number.isFinite(response.usage.input_tokens)
+        ? Math.max(0, response.usage.input_tokens)
+        : 0;
+      const outputTokens = Number.isFinite(response.usage.output_tokens)
+        ? Math.max(0, response.usage.output_tokens)
+        : 0;
+      billedTokens += inputTokens + outputTokens;
+    }
 
     const requestedTools = response.tool_calls ?? [];
     if (requestedTools.length > 0 && input.tool_gateway === undefined) {

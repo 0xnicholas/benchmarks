@@ -2,10 +2,12 @@ import Ajv2020 from "ajv/dist/2020.js";
 import type { ValidateFunction } from "ajv/dist/2020.js";
 import runEvidenceSchema from "../../contracts/evidence/v1/run-evidence-manifest.schema.json";
 import { canonicalJson } from "../evaluation-definition/manifest/content-hash";
-import type { EvaluationManifest } from "../evaluation-definition/manifest/types";
+import type { EvaluationManifest, PriceSnapshot } from "../evaluation-definition/manifest/types";
+import { priceModelUsage, priceToolUsage, summarizeUsageCosts } from "../cost-ledger/pricing";
+import type { UsageEventView } from "../cost-ledger/types";
+import type { CostStatus } from "../cost-ledger/types";
 import { blindCandidateId } from "../execution-orchestration/run/blinding";
 import type {
-  CostStatus,
   DeliverableView,
   FailureView,
   RunDetailView,
@@ -98,6 +100,19 @@ export interface RunEvidenceManifest {
       readonly version: string;
       readonly content_hash: string;
     };
+    readonly currency: string;
+    readonly standardized_cost_usd: number | null;
+    readonly priced_subtotal_usd: number;
+    readonly usage_events: ArtifactPointer & {
+      readonly count: number;
+      readonly entries: readonly { readonly usage_event_id: string; readonly sha256: string }[];
+    };
+    readonly attempts: readonly {
+      readonly attempt_id: string;
+      readonly status: CostStatus;
+      readonly standardized_cost_usd: number | null;
+      readonly priced_subtotal_usd: number;
+    }[];
   };
   readonly attempts: readonly SealedAttempt[];
   readonly deliverables: readonly SealedDeliverable[];
@@ -133,6 +148,8 @@ export type VerificationIssueCode =
   | "DISCLOSURE_LEVEL_MISMATCH"
   | "MANIFEST_HASH_MISMATCH"
   | "PRICE_SNAPSHOT_MISMATCH"
+  | "COST_MISMATCH"
+  | "USAGE_EVENT_SET_MISMATCH"
   | "SEAL_POINTER_MISMATCH"
   | "RUN_IDENTITY_MISMATCH"
   | "RUN_STATUS_MISMATCH"
@@ -307,6 +324,14 @@ export async function buildRunEvidence(input: {
   }));
   const eventsInfo = await store.put(jsonlBytes(eventLines));
 
+  const allUsageEvents = detail.attempts.flatMap((attempt) => attempt.usage_events);
+  const usageEventLines = allUsageEvents.map((event) => canonicalJson(event));
+  const usageEventsInfo = await store.put(jsonlBytes(usageEventLines));
+  const usageEventEntries = allUsageEvents.map((event, index) => ({
+    usage_event_id: event.usage_event_id,
+    sha256: sha256OfBytes(utf8(usageEventLines[index]!)),
+  }));
+
   const manifest: RunEvidenceManifest = {
     schema_version: 1,
     kind: "praxis.run-evidence",
@@ -334,6 +359,21 @@ export async function buildRunEvidence(input: {
     cost: {
       status: detail.run.cost_status,
       price_snapshot: detail.run.price_snapshot,
+      currency: detail.run.cost.currency,
+      standardized_cost_usd: detail.run.cost.standardized_cost_usd,
+      priced_subtotal_usd: detail.run.cost.priced_subtotal_usd,
+      usage_events: {
+        sha256: usageEventsInfo.sha256,
+        size_bytes: usageEventsInfo.size_bytes,
+        count: usageEventLines.length,
+        entries: usageEventEntries,
+      },
+      attempts: detail.attempts.map((attempt) => ({
+        attempt_id: attempt.attempt_id,
+        status: attempt.cost_status,
+        standardized_cost_usd: attempt.cost.standardized_cost_usd,
+        priced_subtotal_usd: attempt.cost.priced_subtotal_usd,
+      })),
     },
     attempts,
     deliverables,
@@ -353,6 +393,7 @@ export async function verifyRunEvidence(input: {
   readonly disclosureLevel: EvaluationManifest["disclosure_level"] | undefined;
   readonly manifestContentHash: string | undefined;
   readonly priceSnapshotContentHash: string | undefined;
+  readonly priceSnapshot?: PriceSnapshot;
   readonly store: ArtifactStore;
 }): Promise<VerificationIssue[]> {
   const { detail, seal, store } = input;
@@ -478,6 +519,7 @@ export async function verifyRunEvidence(input: {
   }
 
   verifyDatabaseMirrors(detail, manifest, issues);
+  await verifyCostEvidence(detail, manifest, input.priceSnapshot, store, issues);
   await verifyEvents(detail, manifest, seal.manifest_sha256, store, issues);
   await verifyTrace(manifest, store, issues);
   await verifyDeliverables(manifest, store, issues);
@@ -560,6 +602,214 @@ function verifyDatabaseMirrors(
       code: "DELIVERABLE_SET_MISMATCH",
       target: "deliverables",
       message: "database deliverable set does not match sealed manifest deliverables",
+    });
+  }
+}
+
+async function verifyCostEvidence(
+  detail: RunDetailView,
+  manifest: RunEvidenceManifest,
+  priceSnapshot: PriceSnapshot | undefined,
+  store: ArtifactStore,
+  issues: VerificationIssue[],
+): Promise<void> {
+  const runCost = detail.run.cost;
+  if (
+    manifest.cost.status !== detail.run.cost_status ||
+    manifest.cost.standardized_cost_usd !== runCost.standardized_cost_usd ||
+    manifest.cost.priced_subtotal_usd !== runCost.priced_subtotal_usd ||
+    manifest.cost.currency !== runCost.currency
+  ) {
+    issues.push({
+      code: "COST_MISMATCH",
+      target: "cost",
+      message: `sealed cost status/totals (status=${manifest.cost.status}, cost=${String(manifest.cost.standardized_cost_usd)}) differ from database run cost state (status=${detail.run.cost_status}, cost=${String(runCost.standardized_cost_usd)})`,
+    });
+  }
+
+  const dbAttemptCosts = detail.attempts
+    .map((attempt) => ({
+      attempt_id: attempt.attempt_id,
+      status: attempt.cost_status,
+      standardized_cost_usd: attempt.cost.standardized_cost_usd,
+      priced_subtotal_usd: attempt.cost.priced_subtotal_usd,
+    }))
+    .sort((a, b) => a.attempt_id.localeCompare(b.attempt_id));
+  const sealedAttemptCosts = [...manifest.cost.attempts].sort((a, b) =>
+    a.attempt_id.localeCompare(b.attempt_id),
+  );
+  if (canonicalJson(dbAttemptCosts) !== canonicalJson(sealedAttemptCosts)) {
+    issues.push({
+      code: "COST_MISMATCH",
+      target: "cost.attempts",
+      message: "sealed per-attempt cost summaries differ from database attempt cost state",
+    });
+  }
+
+  const bytes = await fetchVerifiedArtifact(
+    store,
+    manifest.cost.usage_events,
+    "cost_usage_events",
+    issues,
+  );
+  const dbUsageEvents = detail.attempts.flatMap((attempt) => attempt.usage_events);
+  const dbUsageById = new Map(dbUsageEvents.map((event) => [event.usage_event_id, event]));
+  const expectedUsageIds = new Set(dbUsageEvents.map((event) => event.usage_event_id));
+
+  if (bytes === undefined) return;
+  const lines = verifyJsonlLines(
+    bytes,
+    manifest.cost.usage_events.count,
+    manifest.cost.usage_events.entries,
+    "cost_usage_events",
+    "COST_MISMATCH",
+    "COST_MISMATCH",
+    issues,
+  );
+
+  const seenUsageIds = new Set<string>();
+  const matchedDbEvents: UsageEventView[] = [];
+  lines.forEach((line, index) => {
+    let parsed: unknown;
+    try {
+      parsed = JSON.parse(line);
+    } catch {
+      issues.push({
+        code: "COST_MISMATCH",
+        target: "cost_usage_events",
+        message: `usage event line ${index} is not valid JSON`,
+      });
+      return;
+    }
+    if (!isRecord(parsed) || typeof parsed.usage_event_id !== "string") {
+      issues.push({
+        code: "COST_MISMATCH",
+        target: "cost_usage_events",
+        message: `usage event line ${index} lacks a usage_event_id`,
+      });
+      return;
+    }
+    const usageId = parsed.usage_event_id;
+    seenUsageIds.add(usageId);
+    const entry = manifest.cost.usage_events.entries[index];
+    if (entry !== undefined && entry.usage_event_id !== usageId) {
+      issues.push({
+        code: "COST_MISMATCH",
+        target: `cost_usage_events:${usageId}`,
+        message: `usage event line ${index} id ${usageId} differs from manifest entry ${entry.usage_event_id}`,
+      });
+    }
+    const dbEvent = dbUsageById.get(usageId);
+    if (dbEvent === undefined || canonicalJson(dbEvent) !== line) {
+      issues.push({
+        code: "USAGE_EVENT_SET_MISMATCH",
+        target: `cost_usage_events:${usageId}`,
+        message: `sealed usage event ${usageId} differs from or is absent in the database cost ledger`,
+      });
+    } else {
+      matchedDbEvents.push(dbEvent);
+    }
+
+    if (priceSnapshot !== undefined) {
+      verifyRecomputedUsageEvent(parsed, usageId, detail.run.candidate_id, priceSnapshot, issues);
+    }
+  });
+
+  for (const expectedId of expectedUsageIds) {
+    if (!seenUsageIds.has(expectedId)) {
+      issues.push({
+        code: "USAGE_EVENT_SET_MISMATCH",
+        target: `cost_usage_events:${expectedId}`,
+        message: `database usage event ${expectedId} is missing from sealed cost usage events`,
+      });
+    }
+  }
+
+  verifySealedCostAggregates(detail, manifest, matchedDbEvents, issues);
+}
+
+function verifySealedCostAggregates(
+  detail: RunDetailView,
+  manifest: RunEvidenceManifest,
+  usageEvents: readonly UsageEventView[],
+  issues: VerificationIssue[],
+): void {
+  const runFaulted = detail.events.some((event) => event.event_type === "cost.unavailable");
+  if (!runFaulted && manifest.cost.status !== "pending_aggregation") {
+    const expected = summarizeUsageCosts(usageEvents, {
+      terminal: true,
+      currency: manifest.cost.currency,
+    });
+    if (
+      expected.status !== manifest.cost.status ||
+      expected.standardized_cost_usd !== manifest.cost.standardized_cost_usd
+    ) {
+      issues.push({
+        code: "COST_MISMATCH",
+        target: "cost",
+        message: `sealed cost summary (status=${manifest.cost.status}, cost=${String(manifest.cost.standardized_cost_usd)}) does not match aggregation of sealed usage events (status=${expected.status}, cost=${String(expected.standardized_cost_usd)})`,
+      });
+    }
+  }
+
+  for (const sealedAttempt of manifest.cost.attempts) {
+    const attemptFaulted = detail.events.some(
+      (event) =>
+        event.event_type === "cost.unavailable" && event.attempt_id === sealedAttempt.attempt_id,
+    );
+    if (attemptFaulted || sealedAttempt.status === "pending_aggregation") continue;
+    const expected = summarizeUsageCosts(
+      usageEvents.filter((event) => event.attempt_id === sealedAttempt.attempt_id),
+      { terminal: true, currency: manifest.cost.currency },
+    );
+    if (
+      expected.status !== sealedAttempt.status ||
+      expected.standardized_cost_usd !== sealedAttempt.standardized_cost_usd
+    ) {
+      issues.push({
+        code: "COST_MISMATCH",
+        target: `cost.attempts:${sealedAttempt.attempt_id}`,
+        message: `sealed attempt cost summary (${sealedAttempt.attempt_id}) does not match its sealed usage events`,
+      });
+    }
+  }
+}
+
+function verifyRecomputedUsageEvent(
+  event: Record<string, unknown>,
+  usageId: string,
+  candidateId: string,
+  priceSnapshot: PriceSnapshot,
+  issues: VerificationIssue[],
+): void {
+  const modelId = typeof event.model_id === "string" ? event.model_id : "";
+  const toolName = typeof event.tool_name === "string" ? event.tool_name : "";
+  const toolVersion = typeof event.tool_version === "string" ? event.tool_version : "";
+  const pricing =
+    event.call_kind === "model"
+      ? priceModelUsage({
+          rawUsage: event.raw_usage,
+          modelId,
+          candidateId,
+          priceSnapshot,
+        })
+      : priceToolUsage({
+          rawUsage: event.raw_usage,
+          toolName,
+          toolVersion,
+          callStatus: typeof event.call_status === "string" ? event.call_status : undefined,
+          priceSnapshot,
+        });
+  if (
+    pricing.cost_status !== event.cost_status ||
+    pricing.standardized_cost_usd !== event.standardized_cost_usd ||
+    pricing.input_tokens !== event.input_tokens ||
+    pricing.output_tokens !== event.output_tokens
+  ) {
+    issues.push({
+      code: "COST_MISMATCH",
+      target: `cost_usage_events:${usageId}`,
+      message: `usage event ${usageId} cost does not recompute from raw usage and frozen price snapshot ${priceSnapshot.content_hash}`,
     });
   }
 }

@@ -24,15 +24,8 @@
               "content": { "type": "string" },
               "final": { "type": "boolean" },
               "request_id": { "type": "string", "minLength": 1, "maxLength": 256 },
-              "usage": {
-                "type": "object",
-                "additionalProperties": false,
-                "required": ["input_tokens", "output_tokens"],
-                "properties": {
-                  "input_tokens": { "type": "integer", "minimum": 0 },
-                  "output_tokens": { "type": "integer", "minimum": 0 }
-                }
-              },
+              "delay_ms": { "type": "number", "minimum": 0, "maximum": 30000 },
+              "usage": { "$ref": "#/$defs/usage" },
               "deliverables": {
                 "type": "array",
                 "maxItems": 50,
@@ -84,11 +77,30 @@
                 "enum": ["rate_limit", "server_error", "network_interruption", "model_timeout"]
               },
               "message": { "type": "string", "minLength": 1, "maxLength": 2048 },
-              "request_id": { "type": "string", "minLength": 1, "maxLength": 256 }
+              "request_id": { "type": "string", "minLength": 1, "maxLength": 256 },
+              "usage": { "$ref": "#/$defs/usage" }
             }
           }
         ]
       }
+    }
+  },
+  "$defs": {
+    "usage": {
+      "description": "Provider-reported or estimated token usage, or null when the provider returned no usage. Negative or fractional tokens simulate unnormalizable raw usage.",
+      "anyOf": [
+        { "type": "null" },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["input_tokens", "output_tokens"],
+          "properties": {
+            "input_tokens": { "type": "number" },
+            "output_tokens": { "type": "number" },
+            "source": { "enum": ["provider", "estimated"] }
+          }
+        }
+      ]
     }
   }
 }

@@ -237,7 +237,7 @@ describe.skipIf(!postgresAvailable)(
         execution_status: "succeeded",
         validity_status: "valid",
         scoring_status: "pending",
-        cost_status: "pending_aggregation",
+        cost_status: "measured",
         stop_reason: "model_stopped",
       });
 
@@ -422,7 +422,7 @@ describe.skipIf(!postgresAvailable)(
         execution_status: "succeeded",
         validity_status: "valid",
         scoring_status: "pending",
-        cost_status: "pending_aggregation",
+        cost_status: "measured",
       });
 
       const attempt = detail.attempts[0]!;
@@ -480,7 +480,7 @@ describe.skipIf(!postgresAvailable)(
       ).toBe(true);
     }, 20_000);
 
-    test("tool faults and bad inputs form queryable failed results and full trace without touching scoring or cost status", async () => {
+    test("tool faults and bad inputs form queryable failed results and full trace with pending scoring and measured cost status", async () => {
       const version = "23.0.0";
       await registerVersion(version, () => {});
       const planned = await previewRun(version);
@@ -527,7 +527,7 @@ describe.skipIf(!postgresAvailable)(
         execution_status: "succeeded",
         validity_status: "valid",
         scoring_status: "pending",
-        cost_status: "pending_aggregation",
+        cost_status: "measured",
         stop_reason: "model_stopped",
         failure: null,
       });
@@ -814,7 +814,7 @@ describe.skipIf(!postgresAvailable)(
       expect(shownAfterMissing.exitCode).toBe(1);
     }, 20_000);
 
-    test("keeps failed tool results and sandbox collection on a budget-exhausted failed run with scoring and cost untouched", async () => {
+    test("keeps failed tool results and sandbox collection on a budget-exhausted failed run with pending scoring and aggregated measured cost", async () => {
       const version = "26.0.0";
       await registerVersion(version, (copy) => {
         section(section(copy, "common_config"), "budget").max_model_turns = 2;
@@ -867,7 +867,7 @@ describe.skipIf(!postgresAvailable)(
         execution_status: "failed",
         validity_status: "valid",
         scoring_status: "pending",
-        cost_status: "pending_aggregation",
+        cost_status: "measured",
         stop_reason: "budget_exhausted",
         failure: { kind: "budget_exhausted", budget: "max_model_turns" },
       });

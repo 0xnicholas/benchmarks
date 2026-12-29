@@ -1,5 +1,11 @@
 import { createHash } from "node:crypto";
 import type { JSONValue, Sql, TransactionSql } from "postgres";
+import { emptyCostSummary, normalizeTokenUsage } from "../../cost-ledger/pricing";
+import { toUsageEventView, type CostUsageEventRow } from "../../cost-ledger/usage-event-view";
+import type { CostStatus, CostSummary, UsageEventView } from "../../cost-ledger/types";
+import type { ModelUsage } from "../../task-execution/model-adapter";
+
+export type { CostStatus };
 
 export const INFORMAL_RUN_NOTICE =
   "Informal synthetic development run output; not a formal evaluation result.";
@@ -9,7 +15,6 @@ export const INFORMAL_DELIVERABLE_NOTICE =
 export type ExecutionStatus = "running" | "succeeded" | "failed";
 export type ValidityStatus = "valid" | "pending_approval" | "invalid";
 export type ScoringStatus = "pending" | "scored";
-export type CostStatus = "pending_aggregation" | "measured" | "estimated" | "missing";
 
 export interface FailureView {
   readonly kind: string;
@@ -39,7 +44,7 @@ export interface ModelCallRecordInput {
     readonly content: string;
     readonly version_fingerprint: string;
     readonly provider_request_id: string;
-    readonly usage: { readonly input_tokens: number; readonly output_tokens: number };
+    readonly usage: ModelUsage | null;
     readonly deliverables: readonly {
       readonly name: string;
       readonly media_type: string;
@@ -50,6 +55,7 @@ export interface ModelCallRecordInput {
     readonly failure_class: string;
     readonly message: string;
     readonly provider_request_id: string | null;
+    readonly usage?: ModelUsage | null;
   } | null;
 }
 
@@ -84,6 +90,7 @@ export interface RunRecordView {
   readonly validity_status: ValidityStatus;
   readonly scoring_status: ScoringStatus;
   readonly cost_status: CostStatus;
+  readonly cost: CostSummary;
   readonly stop_reason: string | null;
   readonly failure: FailureView | null;
   readonly started_at: string;
@@ -101,7 +108,7 @@ export interface ModelCallView {
   readonly status: "succeeded" | "transport_error";
   readonly request_messages: readonly MessageView[];
   readonly response_content: string | null;
-  readonly usage: { readonly input_tokens: number; readonly output_tokens: number } | null;
+  readonly usage: ModelUsage | null;
   readonly error: {
     readonly failure_class: string;
     readonly message: string;
@@ -218,9 +225,12 @@ export interface AttemptView {
   };
   readonly started_at: string;
   readonly finished_at: string | null;
+  readonly cost_status: CostStatus;
+  readonly cost: CostSummary;
   readonly model_calls: readonly ModelCallView[];
   readonly deliverables: readonly DeliverableView[];
   readonly tool_calls: readonly ToolCallView[];
+  readonly usage_events: readonly UsageEventView[];
   readonly sandbox: SandboxOutcomeView | null;
 }
 
@@ -294,6 +304,7 @@ interface RunRow {
   readonly validity_status: ValidityStatus;
   readonly scoring_status: ScoringStatus;
   readonly cost_status: CostStatus;
+  readonly cost_summary: CostSummary | null;
   readonly stop_reason: string | null;
   readonly failure: FailureView | null;
   readonly started_at: Date | string;
@@ -311,6 +322,8 @@ interface AttemptRow {
   readonly adapter_version: string;
   readonly expected_version_fingerprint: string;
   readonly reported_version_fingerprint: string | null;
+  readonly cost_status: CostStatus;
+  readonly cost_summary: CostSummary | null;
   readonly started_at: Date | string;
   readonly finished_at: Date | string | null;
 }
@@ -326,7 +339,7 @@ interface ModelCallRow {
   readonly status: "succeeded" | "transport_error";
   readonly request_messages: MessageView[];
   readonly response_content: string | null;
-  readonly usage: { input_tokens: number; output_tokens: number } | null;
+  readonly usage: ModelUsage | null;
   readonly error: ModelCallView["error"];
   readonly created_at: Date | string;
 }
@@ -393,154 +406,163 @@ export class PostgresRunStore {
   }
 
   async findByRunId(runId: string): Promise<RunDetailView | undefined> {
-    const [row] = await this.#sql<RunRow[]>`SELECT * FROM task_runs WHERE run_id = ${runId}`;
-    if (row === undefined) {
-      return undefined;
-    }
-    const attempts = await this.#sql<AttemptRow[]>`
-      SELECT * FROM attempts WHERE run_id = ${runId} ORDER BY attempt_number`;
-    const calls = await this.#sql<ModelCallRow[]>`
-      SELECT * FROM model_calls WHERE run_id = ${runId} ORDER BY attempt_id, turn_number`;
-    const deliverables = await this.#sql<DeliverableRow[]>`
-      SELECT * FROM attempt_deliverables WHERE run_id = ${runId} ORDER BY attempt_id, deliverable_index`;
-    const toolCalls = await this.#sql<ToolCallRow[]>`
-      SELECT * FROM tool_calls WHERE run_id = ${runId} ORDER BY attempt_id, sequence`;
-    const sandboxOutcomes = await this.#sql<SandboxOutcomeRow[]>`
-      SELECT * FROM attempt_sandbox_outcomes WHERE run_id = ${runId}`;
-    const events = await this.#sql<EventRow[]>`
-      SELECT * FROM run_events WHERE run_id = ${runId} ORDER BY sequence`;
+    return this.#sql.begin("isolation level repeatable read read only", async (tx) => {
+      const [row] = await tx<RunRow[]>`SELECT * FROM task_runs WHERE run_id = ${runId}`;
+      if (row === undefined) {
+        return undefined;
+      }
+      const attempts = await tx<AttemptRow[]>`
+        SELECT * FROM attempts WHERE run_id = ${runId} ORDER BY attempt_number`;
+      const calls = await tx<ModelCallRow[]>`
+        SELECT * FROM model_calls WHERE run_id = ${runId} ORDER BY attempt_id, turn_number`;
+      const deliverables = await tx<DeliverableRow[]>`
+        SELECT * FROM attempt_deliverables WHERE run_id = ${runId} ORDER BY attempt_id, deliverable_index`;
+      const toolCalls = await tx<ToolCallRow[]>`
+        SELECT * FROM tool_calls WHERE run_id = ${runId} ORDER BY attempt_id, sequence`;
+      const sandboxOutcomes = await tx<SandboxOutcomeRow[]>`
+        SELECT * FROM attempt_sandbox_outcomes WHERE run_id = ${runId}`;
+      const usageRows = await tx<CostUsageEventRow[]>`
+        SELECT * FROM cost_usage_events WHERE run_id = ${runId} ORDER BY occurred_at, call_sequence, usage_event_id`;
+      const events = await tx<EventRow[]>`
+        SELECT * FROM run_events WHERE run_id = ${runId} ORDER BY sequence`;
+      const usageEvents = usageRows.map(toUsageEventView);
 
-    return {
-      run: {
-        schema_version: 1,
-        run_id: row.run_id,
-        plan_id: row.plan_id,
-        manifest: {
-          manifest_id: row.manifest_id,
-          manifest_version: row.manifest_version,
-          content_hash: row.manifest_content_hash,
+      return {
+        run: {
+          schema_version: 1,
+          run_id: row.run_id,
+          plan_id: row.plan_id,
+          manifest: {
+            manifest_id: row.manifest_id,
+            manifest_version: row.manifest_version,
+            content_hash: row.manifest_content_hash,
+          },
+          task_id: row.task_id,
+          public_code: row.public_code,
+          world_id: row.world_id,
+          candidate_id: row.candidate_id,
+          blinded_candidate_id: row.blinded_candidate_id,
+          repetition: row.repetition,
+          common_config: {
+            common_config_id: row.common_config_id,
+            version: row.common_config_version,
+            content_hash: row.common_config_hash,
+          },
+          price_snapshot: {
+            price_snapshot_id: row.price_snapshot_id,
+            version: row.price_snapshot_version,
+            content_hash: row.price_snapshot_hash,
+          },
+          formality: row.formality,
+          notice: INFORMAL_RUN_NOTICE,
+          execution_status: row.execution_status,
+          validity_status: row.validity_status,
+          scoring_status: row.scoring_status,
+          cost_status: row.cost_status,
+          cost: row.cost_summary ?? emptyCostSummary("USD"),
+          stop_reason: row.stop_reason,
+          failure: row.failure,
+          started_at: toIso(row.started_at),
+          finished_at: row.finished_at === null ? null : toIso(row.finished_at),
         },
-        task_id: row.task_id,
-        public_code: row.public_code,
-        world_id: row.world_id,
-        candidate_id: row.candidate_id,
-        blinded_candidate_id: row.blinded_candidate_id,
-        repetition: row.repetition,
-        common_config: {
-          common_config_id: row.common_config_id,
-          version: row.common_config_version,
-          content_hash: row.common_config_hash,
-        },
-        price_snapshot: {
-          price_snapshot_id: row.price_snapshot_id,
-          version: row.price_snapshot_version,
-          content_hash: row.price_snapshot_hash,
-        },
-        formality: row.formality,
-        notice: INFORMAL_RUN_NOTICE,
-        execution_status: row.execution_status,
-        validity_status: row.validity_status,
-        scoring_status: row.scoring_status,
-        cost_status: row.cost_status,
-        stop_reason: row.stop_reason,
-        failure: row.failure,
-        started_at: toIso(row.started_at),
-        finished_at: row.finished_at === null ? null : toIso(row.finished_at),
-      },
-      attempts: attempts.map((attempt) => ({
-        attempt_id: attempt.attempt_id,
-        run_id: attempt.run_id,
-        attempt_number: attempt.attempt_number,
-        execution_status: attempt.execution_status,
-        stop_reason: attempt.stop_reason,
-        failure: attempt.failure,
-        adapter: {
-          kind: attempt.adapter_kind,
-          adapter_version: attempt.adapter_version,
-          expected_version_fingerprint: attempt.expected_version_fingerprint,
-          reported_version_fingerprint: attempt.reported_version_fingerprint,
-        },
-        started_at: toIso(attempt.started_at),
-        finished_at: attempt.finished_at === null ? null : toIso(attempt.finished_at),
-        model_calls: calls
-          .filter((call) => call.attempt_id === attempt.attempt_id)
-          .map((call) => ({
-            model_call_id: call.model_call_id,
-            run_id: call.run_id,
-            attempt_id: call.attempt_id,
-            turn_number: call.turn_number,
-            model_id: call.model_id,
-            version_fingerprint: call.version_fingerprint,
-            provider_request_id: call.provider_request_id,
-            status: call.status,
-            request_messages: call.request_messages,
-            response_content: call.response_content,
-            usage: call.usage,
-            error: call.error,
-            created_at: toIso(call.created_at),
-          })),
-        deliverables: deliverables
-          .filter((item) => item.attempt_id === attempt.attempt_id)
-          .map((item) => ({
-            deliverable_id: item.deliverable_id,
-            run_id: item.run_id,
-            attempt_id: item.attempt_id,
-            model_call_id: item.model_call_id,
-            deliverable_index: item.deliverable_index,
-            name: item.name,
-            media_type: item.media_type,
-            content: item.content,
-            content_sha256: item.content_sha256,
-            source: item.source,
-            source_path: item.source_path,
-            formality: item.formality,
-            notice: item.notice,
-            created_at: toIso(item.created_at),
-          })),
-        tool_calls: toolCalls
-          .filter((call) => call.attempt_id === attempt.attempt_id)
-          .map((call) => ({
-            tool_call_id: call.tool_call_id,
-            run_id: call.run_id,
-            attempt_id: call.attempt_id,
-            model_call_id: call.model_call_id,
-            turn_number: call.turn_number,
-            sequence: call.sequence,
-            name: call.name,
-            version: call.version,
-            status: call.status,
-            input: call.input,
-            output: call.output,
-            artifacts:
-              typeof call.artifacts === "string" ? JSON.parse(call.artifacts) : call.artifacts,
-            error: call.error,
-            duration_ms: call.duration_ms,
-            created_at: toIso(call.created_at),
-          })),
-        sandbox: (() => {
-          const outcome = sandboxOutcomes.find((item) => item.attempt_id === attempt.attempt_id);
-          return outcome === undefined
-            ? null
-            : {
-                sandbox_id: outcome.sandbox_id,
-                world_id: outcome.world_id,
-                snapshot_hash: outcome.snapshot_hash,
-                business_state: outcome.business_state,
-                resources: outcome.resources,
-                collected_at: toIso(outcome.collected_at),
-              };
-        })(),
-      })),
-      events: events.map((event) => ({
-        run_id: event.run_id,
-        sequence: event.sequence,
-        attempt_id: event.attempt_id,
-        event_type: event.event_type,
-        schema_version: 1,
-        occurred_at: toIso(event.occurred_at),
-        data: event.data,
-      })),
-    };
+        attempts: attempts.map((attempt) => ({
+          attempt_id: attempt.attempt_id,
+          run_id: attempt.run_id,
+          attempt_number: attempt.attempt_number,
+          execution_status: attempt.execution_status,
+          stop_reason: attempt.stop_reason,
+          failure: attempt.failure,
+          adapter: {
+            kind: attempt.adapter_kind,
+            adapter_version: attempt.adapter_version,
+            expected_version_fingerprint: attempt.expected_version_fingerprint,
+            reported_version_fingerprint: attempt.reported_version_fingerprint,
+          },
+          started_at: toIso(attempt.started_at),
+          finished_at: attempt.finished_at === null ? null : toIso(attempt.finished_at),
+          cost_status: attempt.cost_status,
+          cost: attempt.cost_summary ?? emptyCostSummary("USD"),
+          usage_events: usageEvents.filter((event) => event.attempt_id === attempt.attempt_id),
+          model_calls: calls
+            .filter((call) => call.attempt_id === attempt.attempt_id)
+            .map((call) => ({
+              model_call_id: call.model_call_id,
+              run_id: call.run_id,
+              attempt_id: call.attempt_id,
+              turn_number: call.turn_number,
+              model_id: call.model_id,
+              version_fingerprint: call.version_fingerprint,
+              provider_request_id: call.provider_request_id,
+              status: call.status,
+              request_messages: call.request_messages,
+              response_content: call.response_content,
+              usage: call.usage,
+              error: call.error,
+              created_at: toIso(call.created_at),
+            })),
+          deliverables: deliverables
+            .filter((item) => item.attempt_id === attempt.attempt_id)
+            .map((item) => ({
+              deliverable_id: item.deliverable_id,
+              run_id: item.run_id,
+              attempt_id: item.attempt_id,
+              model_call_id: item.model_call_id,
+              deliverable_index: item.deliverable_index,
+              name: item.name,
+              media_type: item.media_type,
+              content: item.content,
+              content_sha256: item.content_sha256,
+              source: item.source,
+              source_path: item.source_path,
+              formality: item.formality,
+              notice: item.notice,
+              created_at: toIso(item.created_at),
+            })),
+          tool_calls: toolCalls
+            .filter((call) => call.attempt_id === attempt.attempt_id)
+            .map((call) => ({
+              tool_call_id: call.tool_call_id,
+              run_id: call.run_id,
+              attempt_id: call.attempt_id,
+              model_call_id: call.model_call_id,
+              turn_number: call.turn_number,
+              sequence: call.sequence,
+              name: call.name,
+              version: call.version,
+              status: call.status,
+              input: call.input,
+              output: call.output,
+              artifacts:
+                typeof call.artifacts === "string" ? JSON.parse(call.artifacts) : call.artifacts,
+              error: call.error,
+              duration_ms: call.duration_ms,
+              created_at: toIso(call.created_at),
+            })),
+          sandbox: (() => {
+            const outcome = sandboxOutcomes.find((item) => item.attempt_id === attempt.attempt_id);
+            return outcome === undefined
+              ? null
+              : {
+                  sandbox_id: outcome.sandbox_id,
+                  world_id: outcome.world_id,
+                  snapshot_hash: outcome.snapshot_hash,
+                  business_state: outcome.business_state,
+                  resources: outcome.resources,
+                  collected_at: toIso(outcome.collected_at),
+                };
+          })(),
+        })),
+        events: events.map((event) => ({
+          run_id: event.run_id,
+          sequence: event.sequence,
+          attempt_id: event.attempt_id,
+          event_type: event.event_type,
+          schema_version: 1,
+          occurred_at: toIso(event.occurred_at),
+          data: event.data,
+        })),
+      };
+    });
   }
 
   async createRunning(input: NewRunInput): Promise<void> {
@@ -567,7 +589,7 @@ export class PostgresRunStore {
           ${input.attempt_id}, ${input.run_id}, 1, 'running',
           ${input.adapter_kind}, ${input.adapter_version}, ${input.expected_version_fingerprint}, ${input.started_at}
         )`;
-      await appendEvent(tx, {
+      await appendRunEvent(tx, {
         run_id: input.run_id,
         attempt_id: null,
         event_type: "run.started",
@@ -584,7 +606,7 @@ export class PostgresRunStore {
           blinded_candidate_id: input.blinded_candidate_id,
         },
       });
-      await appendEvent(tx, {
+      await appendRunEvent(tx, {
         run_id: input.run_id,
         attempt_id: input.attempt_id,
         event_type: "attempt.started",
@@ -604,6 +626,15 @@ export class PostgresRunStore {
     } & ModelCallRecordInput,
   ): Promise<void> {
     const response = input.response;
+    const usageTokens = response === null ? null : normalizeTokenUsage(response.usage);
+    const normalizedUsage =
+      usageTokens !== null && usageTokens.ok
+        ? {
+            input_tokens: usageTokens.inputTokens,
+            output_tokens: usageTokens.outputTokens,
+            ...(response?.usage?.source !== undefined ? { source: response.usage.source } : {}),
+          }
+        : null;
     await this.#sql.begin(async (tx) => {
       await tx`SELECT run_id FROM task_runs WHERE run_id = ${input.run_id} FOR UPDATE`;
       await tx`
@@ -617,8 +648,8 @@ export class PostgresRunStore {
           ${response !== null ? "succeeded" : "transport_error"},
           ${tx.json(input.request_messages as unknown as JSONValue)},
           ${response?.content ?? null},
-          ${response === null ? null : tx.json({ ...response.usage } as unknown as JSONValue)},
-          ${input.error === null ? null : tx.json(input.error as unknown as JSONValue)},
+          ${normalizedUsage === null ? null : tx.json(normalizedUsage as unknown as JSONValue)},
+          ${input.error === null ? null : tx.json(modelCallErrorJson(input.error))},
           ${input.occurred_at}
         )`;
 
@@ -645,7 +676,7 @@ export class PostgresRunStore {
             'informal', ${INFORMAL_DELIVERABLE_NOTICE}, ${input.occurred_at}
           )`;
       }
-      await appendEvent(tx, {
+      await appendRunEvent(tx, {
         run_id: input.run_id,
         attempt_id: input.attempt_id,
         event_type: response !== null ? "model.call.succeeded" : "model.call.transport_error",
@@ -655,11 +686,13 @@ export class PostgresRunStore {
           attempt_id: input.attempt_id,
           turn_number: input.turn_number,
           status: response !== null ? "succeeded" : "transport_error",
-          ...(response !== null ? { usage: response.usage } : { error: input.error }),
+          ...(response !== null
+            ? { usage: normalizedUsage }
+            : { error: input.error === null ? null : modelCallErrorJson(input.error) }),
         },
       });
       for (const deliverable of deliverables) {
-        await appendEvent(tx, {
+        await appendRunEvent(tx, {
           run_id: input.run_id,
           attempt_id: input.attempt_id,
           event_type: "deliverable.recorded",
@@ -698,7 +731,7 @@ export class PostgresRunStore {
           ${input.error === null ? null : tx.json(input.error as unknown as JSONValue)},
           ${input.duration_ms}, ${input.occurred_at}
         )`;
-      await appendEvent(tx, {
+      await appendRunEvent(tx, {
         run_id: input.run_id,
         attempt_id: input.attempt_id,
         event_type: `tool.call.${input.status}`,
@@ -730,7 +763,7 @@ export class PostgresRunStore {
     readonly snapshot_hash: string;
     readonly occurred_at: string;
   }): Promise<void> {
-    await appendEvent(this.#sql, {
+    await appendRunEvent(this.#sql, {
       run_id: input.run_id,
       attempt_id: input.attempt_id,
       event_type: "sandbox.created",
@@ -789,7 +822,7 @@ export class PostgresRunStore {
           )`;
       }
       for (const deliverable of deliverables) {
-        await appendEvent(tx, {
+        await appendRunEvent(tx, {
           run_id: input.run_id,
           attempt_id: input.attempt_id,
           event_type: "deliverable.recorded",
@@ -805,7 +838,7 @@ export class PostgresRunStore {
           },
         });
       }
-      await appendEvent(tx, {
+      await appendRunEvent(tx, {
         run_id: input.run_id,
         attempt_id: input.attempt_id,
         event_type: "sandbox.collected",
@@ -831,7 +864,7 @@ export class PostgresRunStore {
       readonly data: Record<string, unknown>;
     },
   ): Promise<void> {
-    await appendEvent(db, event);
+    await appendRunEvent(db, event);
   }
 
   async finishExecution(input: {
@@ -858,12 +891,11 @@ export class PostgresRunStore {
         SET execution_status = ${input.execution_status},
             validity_status = ${input.validity_status},
             scoring_status = 'pending',
-            cost_status = 'pending_aggregation',
             stop_reason = ${input.stop_reason},
             failure = ${input.failure === null ? null : tx.json(input.failure as unknown as JSONValue)},
             finished_at = ${input.finished_at}
         WHERE run_id = ${input.run_id}`;
-      await appendEvent(tx, {
+      await appendRunEvent(tx, {
         run_id: input.run_id,
         attempt_id: input.attempt_id,
         event_type: "attempt.finished",
@@ -874,7 +906,9 @@ export class PostgresRunStore {
           stop_reason: input.stop_reason,
         },
       });
-      await appendEvent(tx, {
+      const [currentRun] = await tx<{ cost_status: CostStatus }[]>`
+        SELECT cost_status FROM task_runs WHERE run_id = ${input.run_id}`;
+      await appendRunEvent(tx, {
         run_id: input.run_id,
         attempt_id: null,
         event_type: "run.finished",
@@ -884,7 +918,7 @@ export class PostgresRunStore {
           execution_status: input.execution_status,
           validity_status: input.validity_status,
           scoring_status: "pending",
-          cost_status: "pending_aggregation",
+          cost_status: currentRun?.cost_status ?? "pending_aggregation",
           stop_reason: input.stop_reason,
         },
       });
@@ -892,7 +926,7 @@ export class PostgresRunStore {
   }
 }
 
-async function appendEvent(
+export async function appendRunEvent(
   db: Executor,
   event: {
     readonly run_id: string;
@@ -909,6 +943,14 @@ async function appendEvent(
   await db`
     INSERT INTO run_events (run_id, sequence, attempt_id, event_type, occurred_at, data)
     VALUES (${event.run_id}, ${sequence}, ${event.attempt_id}, ${event.event_type}, ${event.occurred_at}, ${db.json(event.data as JSONValue)})`;
+}
+
+function modelCallErrorJson(error: NonNullable<ModelCallRecordInput["error"]>): JSONValue {
+  return {
+    failure_class: error.failure_class,
+    message: error.message,
+    provider_request_id: error.provider_request_id,
+  } as unknown as JSONValue;
 }
 
 export function derivedId(prefix: string, seed: string): string {

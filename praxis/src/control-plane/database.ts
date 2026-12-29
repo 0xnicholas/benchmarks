@@ -13,6 +13,8 @@ type DatabaseCommand =
   | "plan.preview"
   | "run.start"
   | "run.show"
+  | "cost.show"
+  | "cost.recompute"
   | "evidence.seal"
   | "evidence.verify";
 
