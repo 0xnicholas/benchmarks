@@ -345,7 +345,9 @@ export async function startRun(
         occurred_at: new Date().toISOString(),
       });
       try {
-        await costLedger.refreshSummaries(planned.run_id, manifest.price_snapshot.currency);
+        await costLedger.refreshSummaries(planned.run_id, manifest.price_snapshot.currency, {
+          terminal: true,
+        });
       } catch (costError) {
         await markCostFault(costError);
       }

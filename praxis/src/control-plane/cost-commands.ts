@@ -94,9 +94,15 @@ export async function recomputeRunCost(
       );
     }
 
-    await new PostgresCostLedger(sql).recompute(runId, priceSnapshot);
-    const refreshed = (await runStore.findByRunId(runId))!;
-    const report = buildCostReport(refreshed);
+    const recomputed = await new PostgresCostLedger(sql).recompute(runId, priceSnapshot);
+    const report: CostReportData = {
+      run_id: runId,
+      cost_status: recomputed.cost_status,
+      price_snapshot: detail.run.price_snapshot,
+      cost: recomputed.cost,
+      attempts: recomputed.attempts,
+      usage_events: recomputed.usage_events,
+    };
     return ok(
       "cost.recompute",
       describeCostReport(report, "recomputed from raw usage events and frozen price snapshot"),

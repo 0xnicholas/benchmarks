@@ -1035,4 +1035,236 @@ describe.skipIf(!postgresAvailable)("control plane: run cost aggregation and int
       error: { code: "EVIDENCE_VERIFICATION_FAILED" },
     });
   });
+
+  test("terminal runs with zero physical model calls aggregate to measured zero cost rather than pending_aggregation", async () => {
+    const version = "1.7.0";
+    const doc = frozen(
+      mutate(loadDevFixture(), (copy) => {
+        copy.manifest_version = version;
+        const contextPolicy = section(
+          copy.common_config as Record<string, unknown>,
+          "context_policy",
+        );
+        contextPolicy.strategy = "fail_on_overflow";
+        contextPolicy.max_input_tokens = 64;
+        const firstTask = (section(copy, "task_set").tasks as Record<string, unknown>[])[0]!;
+        firstTask.prompt = `${String(firstTask.prompt)} ${"context filler ".repeat(60)}`;
+      }),
+    );
+    // Recompute hashes after mutating context policy and prompt without changing task prompt hash binding rules.
+    const frozenDoc = frozen(doc);
+    expect((await registerManifestFile(writeTempManifest(frozenDoc), undefined)).ok).toBe(true);
+    const planned = await previewRun(version);
+    const detail = await startWithScript(planned, version, {
+      schema_version: 1,
+      steps: [
+        {
+          type: "response",
+          content: "This script step must never be called because context overflows first.",
+          usage: { input_tokens: 1_000, output_tokens: 500 },
+          final: true,
+        },
+      ],
+    });
+
+    expect(detail.run).toMatchObject({
+      execution_status: "failed",
+      validity_status: "valid",
+      scoring_status: "pending",
+      cost_status: "measured",
+      stop_reason: "context_overflow",
+    });
+    expect(detail.run.cost).toMatchObject({
+      status: "measured",
+      standardized_cost_usd: 0,
+      usage_event_count: 0,
+    });
+    expect(detail.attempts[0]!.usage_events).toHaveLength(0);
+    expect(
+      detail.events.find((event) => event.event_type === "run.finished")?.data.cost_status,
+    ).toBe("measured");
+
+    const storeDir = makeStoreDir();
+    const sealed = await runCli([
+      "evidence",
+      "seal",
+      detail.run.run_id,
+      "--artifact-store",
+      storeDir,
+      "--format",
+      "json",
+    ]);
+    expect(sealed.exitCode).toBe(0);
+    const recompute = await runCli(["cost", "recompute", detail.run.run_id, "--format", "json"]);
+    expect(recompute.exitCode).toBe(0);
+    expect(dataOf<CostReportData>(recompute).cost.standardized_cost_usd).toBe(0);
+    const verified = await runCli([
+      "evidence",
+      "verify",
+      detail.run.run_id,
+      "--artifact-store",
+      storeDir,
+      "--format",
+      "json",
+    ]);
+    expect(verified.exitCode).toBe(0);
+  });
+
+  test("cost collection faults mark run and attempt missing durably without changing execution, validity or scoring state", async () => {
+    await registerPlainVersion("1.8.0");
+    const planned = await previewRun("1.8.0");
+    const scriptPath = writeTempFile(
+      JSON.stringify({
+        schema_version: 1,
+        steps: [
+          {
+            type: "response",
+            content: "Turn one whose cost ledger insert is fault-injected.",
+            request_id: "req-fault-injected",
+            usage: { input_tokens: 1_000, output_tokens: 500 },
+            final: false,
+          },
+          {
+            type: "response",
+            content: "Turn two after the injected fault window.",
+            request_id: "req-after-fault",
+            usage: { input_tokens: 1_000, output_tokens: 500 },
+            delay_ms: 2_500,
+            final: true,
+          },
+        ],
+      }),
+      "collection-fault-script.json",
+    );
+
+    await withSql(async (sql) => {
+      await sql.unsafe(`
+        CREATE OR REPLACE FUNCTION fault_test_reject_usage_insert() RETURNS trigger LANGUAGE plpgsql AS $$
+        BEGIN
+          IF NEW.provider_request_id = 'req-fault-injected' THEN
+            RAISE EXCEPTION 'injected cost collection outage';
+          END IF;
+          RETURN NEW;
+        END;
+        $$;
+        CREATE TRIGGER fault_test_reject_usage_insert
+          BEFORE INSERT ON cost_usage_events
+          FOR EACH ROW EXECUTE FUNCTION fault_test_reject_usage_insert();
+      `);
+    });
+
+    const proc = Bun.spawn(
+      [
+        process.execPath,
+        cliEntryPath(),
+        "run",
+        "start",
+        "dev-synthetic-evaluation",
+        "--version",
+        "1.8.0",
+        "--run-id",
+        planned.run_id,
+        "--script",
+        scriptPath,
+        "--format",
+        "json",
+      ],
+      {
+        cwd: praxisRoot(),
+        env: { ...process.env, PRAXIS_DATABASE_URL: temporaryPostgresUrl() },
+        stdout: "pipe",
+        stderr: "pipe",
+      },
+    );
+
+    try {
+      const deadline = Date.now() + 10_000;
+      let observedMissing = false;
+      while (Date.now() < deadline && !observedMissing) {
+        const shown = await runCli(["cost", "show", planned.run_id, "--format", "json"]);
+        if (shown.exitCode === 0) {
+          const report = dataOf<CostReportData>(shown);
+          if (report.cost_status === "missing" && report.usage_events.length === 0) {
+            observedMissing = true;
+          }
+        }
+        if (!observedMissing) await Bun.sleep(25);
+      }
+      expect(observedMissing).toBe(true);
+    } finally {
+      await withSql(async (sql) => {
+        await sql.unsafe(`
+          DROP TRIGGER IF EXISTS fault_test_reject_usage_insert ON cost_usage_events;
+          DROP FUNCTION IF EXISTS fault_test_reject_usage_insert();
+        `);
+      });
+    }
+
+    const exitCode = await proc.exited;
+    expect(exitCode).toBe(0);
+    expect(proc.signalCode).toBeNull();
+
+    const shown = await runCli(["run", "show", planned.run_id, "--format", "json"]);
+    const detail = dataOf<RunDetailView>(shown);
+    expect(detail.run).toMatchObject({
+      execution_status: "succeeded",
+      validity_status: "valid",
+      scoring_status: "pending",
+      cost_status: "missing",
+      stop_reason: "model_stopped",
+      failure: null,
+    });
+    expect(detail.run.cost.standardized_cost_usd).toBeNull();
+    expect(detail.attempts[0]!.cost_status).toBe("missing");
+    expect(detail.attempts[0]!.cost.standardized_cost_usd).toBeNull();
+    // Only the post-fault physical call was recorded in the ledger; turn two remained measured.
+    expect(detail.attempts[0]!.usage_events).toHaveLength(1);
+    expect(detail.attempts[0]!.usage_events[0]!.provider_request_id).toBe("req-after-fault");
+    expect(detail.events.some((event) => event.event_type === "cost.unavailable")).toBe(true);
+
+    const storeDir = makeStoreDir();
+    const sealed = await runCli([
+      "evidence",
+      "seal",
+      detail.run.run_id,
+      "--artifact-store",
+      storeDir,
+      "--format",
+      "json",
+    ]);
+    expect(sealed.exitCode).toBe(0);
+    expect(dataOf<{ manifest: { cost: { status: string } } }>(sealed).manifest.cost.status).toBe(
+      "missing",
+    );
+    const verifySealed = await runCli([
+      "evidence",
+      "verify",
+      detail.run.run_id,
+      "--artifact-store",
+      storeDir,
+      "--format",
+      "json",
+    ]);
+    expect(verifySealed.exitCode).toBe(0);
+
+    // Recomputing a sealed faulted run preserves missing cost at call/attempt/run levels and evidence stays verifiable.
+    const recompute = await runCli(["cost", "recompute", detail.run.run_id, "--format", "json"]);
+    expect(recompute.exitCode).toBe(0);
+    const recomputedReport = dataOf<CostReportData>(recompute);
+    expect(recomputedReport.cost_status).toBe("missing");
+    expect(recomputedReport.cost.standardized_cost_usd).toBeNull();
+    expect(recomputedReport.attempts[0]!.cost_status).toBe("missing");
+    expect(recomputedReport.attempts[0]!.cost.standardized_cost_usd).toBeNull();
+
+    const verifyAfterRecompute = await runCli([
+      "evidence",
+      "verify",
+      detail.run.run_id,
+      "--artifact-store",
+      storeDir,
+      "--format",
+      "json",
+    ]);
+    expect(verifyAfterRecompute.exitCode).toBe(0);
+  }, 30_000);
 });

@@ -3,7 +3,8 @@ import type { ValidateFunction } from "ajv/dist/2020.js";
 import runEvidenceSchema from "../../contracts/evidence/v1/run-evidence-manifest.schema.json";
 import { canonicalJson } from "../evaluation-definition/manifest/content-hash";
 import type { EvaluationManifest, PriceSnapshot } from "../evaluation-definition/manifest/types";
-import { priceModelUsage, priceToolUsage } from "../cost-ledger/pricing";
+import { priceModelUsage, priceToolUsage, summarizeUsageCosts } from "../cost-ledger/pricing";
+import type { UsageEventView } from "../cost-ledger/types";
 import type { CostStatus } from "../cost-ledger/types";
 import { blindCandidateId } from "../execution-orchestration/run/blinding";
 import type {
@@ -667,6 +668,7 @@ async function verifyCostEvidence(
   );
 
   const seenUsageIds = new Set<string>();
+  const matchedDbEvents: UsageEventView[] = [];
   lines.forEach((line, index) => {
     let parsed: unknown;
     try {
@@ -704,6 +706,8 @@ async function verifyCostEvidence(
         target: `cost_usage_events:${usageId}`,
         message: `sealed usage event ${usageId} differs from or is absent in the database cost ledger`,
       });
+    } else {
+      matchedDbEvents.push(dbEvent);
     }
 
     if (priceSnapshot !== undefined) {
@@ -717,6 +721,55 @@ async function verifyCostEvidence(
         code: "USAGE_EVENT_SET_MISMATCH",
         target: `cost_usage_events:${expectedId}`,
         message: `database usage event ${expectedId} is missing from sealed cost usage events`,
+      });
+    }
+  }
+
+  verifySealedCostAggregates(detail, manifest, matchedDbEvents, issues);
+}
+
+function verifySealedCostAggregates(
+  detail: RunDetailView,
+  manifest: RunEvidenceManifest,
+  usageEvents: readonly UsageEventView[],
+  issues: VerificationIssue[],
+): void {
+  const runFaulted = detail.events.some((event) => event.event_type === "cost.unavailable");
+  if (!runFaulted && manifest.cost.status !== "pending_aggregation") {
+    const expected = summarizeUsageCosts(usageEvents, {
+      terminal: true,
+      currency: manifest.cost.currency,
+    });
+    if (
+      expected.status !== manifest.cost.status ||
+      expected.standardized_cost_usd !== manifest.cost.standardized_cost_usd
+    ) {
+      issues.push({
+        code: "COST_MISMATCH",
+        target: "cost",
+        message: `sealed cost summary (status=${manifest.cost.status}, cost=${String(manifest.cost.standardized_cost_usd)}) does not match aggregation of sealed usage events (status=${expected.status}, cost=${String(expected.standardized_cost_usd)})`,
+      });
+    }
+  }
+
+  for (const sealedAttempt of manifest.cost.attempts) {
+    const attemptFaulted = detail.events.some(
+      (event) =>
+        event.event_type === "cost.unavailable" && event.attempt_id === sealedAttempt.attempt_id,
+    );
+    if (attemptFaulted || sealedAttempt.status === "pending_aggregation") continue;
+    const expected = summarizeUsageCosts(
+      usageEvents.filter((event) => event.attempt_id === sealedAttempt.attempt_id),
+      { terminal: true, currency: manifest.cost.currency },
+    );
+    if (
+      expected.status !== sealedAttempt.status ||
+      expected.standardized_cost_usd !== sealedAttempt.standardized_cost_usd
+    ) {
+      issues.push({
+        code: "COST_MISMATCH",
+        target: `cost.attempts:${sealedAttempt.attempt_id}`,
+        message: `sealed attempt cost summary (${sealedAttempt.attempt_id}) does not match its sealed usage events`,
       });
     }
   }
